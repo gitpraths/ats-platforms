@@ -59,7 +59,7 @@ async function generateWelfareChecks(client, placementId, startDate) {
 // ── GET /api/placements ──────────────────────────────────
 placementsRouter.get("/", requirePermission("placements:view"), async (req, res, next) => {
   try {
-    const { page = 1, limit = 20, employer_id, provider_id, job_id, candidate_id, from, to } = req.query;
+    const { page = 1, limit = 20, employer_id, provider_id, job_id, candidate_id, from, to, search, employment_status, staff_id } = req.query;
     const offset = (Number(page) - 1) * Number(limit);
 
     const conditions = [];
@@ -78,6 +78,27 @@ placementsRouter.get("/", requirePermission("placements:view"), async (req, res,
     if (employer_id) { conditions.push(`p.employer_id = $${idx}`); params.push(employer_id); idx++; }
     if (job_id)      { conditions.push(`p.job_id = $${idx}`);      params.push(job_id);      idx++; }
     if (candidate_id){ conditions.push(`p.candidate_id = $${idx}`);params.push(candidate_id);idx++; }
+    if (staff_id) {
+      conditions.push(`COALESCE(c.staff_id, c.created_by, p.created_by) = $${idx}`);
+      params.push(staff_id);
+      idx++;
+    }
+    if (search && String(search).trim()) {
+      const like = `%${String(search).trim()}%`;
+      conditions.push(`(c.name ILIKE $${idx} OR COALESCE(c.sr_no, '') ILIKE $${idx} OR j.title ILIKE $${idx} OR COALESCE(e.name, '') ILIKE $${idx})`);
+      params.push(like);
+      idx++;
+    }
+    if (employment_status && employment_status !== "all") {
+      const es = String(employment_status).trim().toLowerCase();
+      if (es === "placed" || es === "active") {
+        conditions.push(`(COALESCE(p.employment_status, 'active') = 'active' AND p.end_date IS NULL)`);
+      } else if (es === "resigned" || es === "terminated") {
+        conditions.push(`p.employment_status = $${idx}`);
+        params.push(es);
+        idx++;
+      }
+    }
 
     const fromDate = toDateOnly(from);
     const toDate   = toDateOnly(to);
@@ -96,12 +117,15 @@ placementsRouter.get("/", requirePermission("placements:view"), async (req, res,
               c.wage_subsidy, c.wage_subsidy_amount, c.provider_id,
               j.title AS job_title,
               e.name  AS employer_name,
-              pr.name AS provider_name
+              pr.name AS provider_name,
+              COALESCE(c.staff_id, c.created_by, p.created_by) AS staff_id,
+              u_staff.name AS staff_name
        FROM placements p
        JOIN candidates c  ON c.id = p.candidate_id
        JOIN jobs j        ON j.id = p.job_id
        LEFT JOIN employers e  ON e.id = p.employer_id
        LEFT JOIN providers pr ON pr.id = c.provider_id
+       LEFT JOIN users u_staff ON u_staff.id = COALESCE(c.staff_id, c.created_by, p.created_by)
        ${where}
        ORDER BY p.start_date DESC NULLS LAST, p.created_at DESC
        LIMIT $${idx} OFFSET $${idx + 1}`,
@@ -112,6 +136,8 @@ placementsRouter.get("/", requirePermission("placements:view"), async (req, res,
       `SELECT COUNT(*)::int AS total 
        FROM placements p
        JOIN candidates c  ON c.id = p.candidate_id
+       JOIN jobs j        ON j.id = p.job_id
+       LEFT JOIN employers e  ON e.id = p.employer_id
        ${where}`,
       params
     );

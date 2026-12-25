@@ -3,9 +3,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
   Plus, Building2, MapPin, Briefcase, ChevronRight, Users,
-  ChevronLeft, ChevronsLeft, ChevronsRight, Send, CheckSquare, Square, Lock, Trash2
+  ChevronLeft, ChevronsLeft, ChevronsRight, Send, CheckSquare, Square, Lock, Trash2, Search, Download
 } from "lucide-react";
 import { api } from "../lib/api";
+import { exportToExcel } from "../lib/excelExport";
 import type { Job } from "../types";
 import CreateJobDialog from "../components/CreateJobDialog";
 import BroadcastMultiModal from "../components/BroadcastMultiModal";
@@ -140,10 +141,57 @@ export default function Jobs() {
   const canView = hasPermission("jobs:view");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [page, setPage] = useState(1);
+  const [stateFilter, setStateFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("active");
+  const [industryFilter, setIndustryFilter] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [selectedJobIds, setSelectedJobIds] = useState<Set<string>>(new Set());
   const [multiBroadcastOpen, setMultiBroadcastOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; label: string } | null>(null);
   const [deleteError, setDeleteError] = useState("");
+
+  const { data: industriesData } = useQuery({
+    queryKey: ["master-industries"],
+    queryFn: () => api.get<{ id: string; name: string }[]>("/master/industries"),
+    enabled: canView,
+  });
+  const industries = Array.isArray(industriesData) ? industriesData : [];
+
+  function buildJobsQuery(limitNum: number, pageNum: number) {
+    const qs = new URLSearchParams({ page: String(pageNum), limit: String(limitNum) });
+    if (statusFilter && statusFilter !== "all") qs.set("status", statusFilter);
+    if (stateFilter && stateFilter !== "all") qs.set("state", stateFilter);
+    if (industryFilter) qs.set("industry", industryFilter);
+    if (searchQuery.trim()) qs.set("search", searchQuery.trim());
+    return `/jobs?${qs.toString()}`;
+  }
+
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const res = await api.list<Job>(buildJobsQuery(1000, 1));
+      exportToExcel(
+        res.data ?? [],
+        [
+          { header: "Vacancy #", accessor: (j) => j.job_number ? `VAC-${String(j.job_number).padStart(3, "0")}` : "" },
+          { header: "Title", accessor: (j) => j.title },
+          { header: "Employer", accessor: (j) => j.employer_name || "" },
+          { header: "Industry", accessor: (j) => j.industry || "" },
+          { header: "Location", accessor: (j) => j.work_location || [j.city, j.state].filter(Boolean).join(", ") },
+          { header: "Work Type", accessor: (j) => j.vacancy_type ? (WORK_TYPE_LABEL[j.vacancy_type] ?? j.vacancy_type) : "" },
+          { header: "Pay Rate", accessor: (j) => formatPayRate(j) || "" },
+          { header: "Positions", accessor: (j) => j.positions_count ?? 1 },
+          { header: "Applicants", accessor: (j) => j.application_count ?? 0 },
+          { header: "Status", accessor: (j) => STATUS_LABEL[j.status] ?? j.status },
+        ],
+        "WorkVision_Vacancies",
+        "Vacancies"
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const deleteJobs = useMutation({
     mutationFn: async (ids: string[]) => {
@@ -161,8 +209,8 @@ export default function Jobs() {
   });
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ["jobs", page],
-    queryFn:  () => api.list<Job>(`/jobs?page=${page}&limit=${PER_PAGE}`),
+    queryKey: ["jobs", page, stateFilter, statusFilter, industryFilter, searchQuery],
+    queryFn:  () => api.list<Job>(buildJobsQuery(PER_PAGE, page)),
     enabled:  canView,
   });
   
@@ -256,6 +304,14 @@ export default function Jobs() {
           )}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exporting}
+            className="flex items-center gap-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
+          >
+            <Download size={14} /> {exporting ? "Exporting..." : "Export Excel"}
+          </button>
           {/* Broadcast to Providers Button (Blue/Dark) */}
           <button
             onClick={() => setMultiBroadcastOpen(true)}
@@ -293,6 +349,89 @@ export default function Jobs() {
               <Building2 size={16} /> Add Employer
             </Link>
           )}
+        </div>
+      </div>
+
+      {/* Filters bar: State, Status (incl. Archived), Industry, Search */}
+      <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-3">
+        <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5">
+          {[
+            { value: "all", label: "All States" },
+            { value: "VIC", label: "VIC" },
+            { value: "NSW", label: "NSW" },
+          ].map((st) => (
+            <button
+              key={st.value}
+              type="button"
+              onClick={() => { setStateFilter(st.value); setPage(1); }}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition ${
+                stateFilter === st.value
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {st.label}
+            </button>
+          ))}
+          <select
+            aria-label="Other AU states"
+            value={["all", "VIC", "NSW"].includes(stateFilter) ? "" : stateFilter}
+            onChange={(e) => { setStateFilter(e.target.value || "all"); setPage(1); }}
+            className="text-xs text-slate-600 bg-transparent px-2 py-1 focus:outline-none border-l border-slate-200 ml-0.5"
+          >
+            <option value="">More…</option>
+            <option value="QLD">QLD</option>
+            <option value="WA">WA</option>
+            <option value="SA">SA</option>
+            <option value="TAS">TAS</option>
+            <option value="ACT">ACT</option>
+            <option value="NT">NT</option>
+          </select>
+        </div>
+
+        <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5">
+          {[
+            { value: "active", label: "Active" },
+            { value: "published", label: "Open" },
+            { value: "draft", label: "Draft" },
+            { value: "archived", label: "Archived" },
+            { value: "all", label: "All" },
+          ].map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => { setStatusFilter(tab.value); setPage(1); }}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition ${
+                statusFilter === tab.value
+                  ? "bg-[#e88e2e] text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <select
+          value={industryFilter}
+          onChange={(e) => { setIndustryFilter(e.target.value); setPage(1); }}
+          className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+        >
+          <option value="">All Industries</option>
+          {industries.map((ind) => (
+            <option key={ind.id} value={ind.name}>{ind.name}</option>
+          ))}
+        </select>
+
+        <div className="relative flex-1 min-w-[200px]">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+            placeholder="Search by VAC-#, title, industry, location, employer..."
+            className="w-full pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+          />
         </div>
       </div>
 
@@ -371,11 +510,18 @@ export default function Jobs() {
 
                   {/* Vacancy Card Body (Clickable to detail page) */}
                   <Link to={`/jobs/${job.id}`} className="flex-1 p-5 block">
-                    {/* Row 1: Title + Status */}
+                    {/* Row 1: Vacancy # + Title + Status */}
                     <div className="flex items-start justify-between gap-4 mb-2">
-                      <h2 className="font-semibold text-slate-900 text-lg tracking-tight group-hover:text-[#e88e2e] transition-colors">
-                        {job.title}
-                      </h2>
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        {job.job_number != null && (
+                          <span className="inline-flex items-center bg-slate-100 border border-slate-200 px-2 py-0.5 rounded text-xs font-mono font-bold text-slate-700">
+                            VAC-{String(job.job_number).padStart(3, "0")}
+                          </span>
+                        )}
+                        <h2 className="font-semibold text-slate-900 text-lg tracking-tight group-hover:text-[#e88e2e] transition-colors">
+                          {job.title}
+                        </h2>
+                      </div>
                       <span className={`text-xs px-2.5 py-1 rounded-full font-semibold flex-shrink-0 ${STATUS_STYLE[job.status] ?? "bg-slate-100 text-slate-600"}`}>
                         {STATUS_LABEL[job.status] ?? job.status}
                       </span>

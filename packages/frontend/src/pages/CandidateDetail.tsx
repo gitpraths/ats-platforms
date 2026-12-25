@@ -581,35 +581,7 @@ export default function CandidateDetail() {
                       <h2 className="text-sm font-semibold text-amber-900">Communication Notes</h2>
                       <p className="text-xs text-amber-700/70 mt-0.5">{notes.length} {notes.length === 1 ? "note" : "notes"} logged</p>
                     </div>
-
-                    {/* Managed By (Staff) Dropdown moved to Communication Notes per user request */}
-                    <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-amber-900 whitespace-nowrap">Managed By:</span>
-                        {canWrite ? (
-                          <div className="relative">
-                            <select
-                              value={candidate.staff_id || ""}
-                              onChange={(e) => updateCandidate.mutate({ staff_id: e.target.value || null } as any)}
-                              disabled={updateCandidate.isPending}
-                              className="text-xs font-semibold text-slate-800 bg-white border border-amber-300 rounded-lg pl-7 pr-7 py-1.5 shadow-sm hover:border-[#e88e2e] focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/20 focus:border-[#e88e2e] cursor-pointer transition-colors appearance-none min-w-[170px]"
-                            >
-                              <option value="">— Select Staff —</option>
-                              {staffMembers.map((s) => (
-                                <option key={s.id} value={s.id}>{s.name}</option>
-                              ))}
-                            </select>
-                            <User size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-orange-500 pointer-events-none" />
-                            <ChevronDown size={14} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                          </div>
-                        ) : (
-                          <div className="text-xs font-semibold text-slate-800 bg-white border border-amber-200 rounded-lg px-2.5 py-1.5 shadow-sm">
-                            {candidate.staff_name || "— Unassigned —"}
-                          </div>
-                        )}
-                      </div>
-                      <button onClick={() => refetchNotes()} className="text-xs text-amber-700/60 hover:text-amber-900 border border-amber-200 bg-white rounded-lg px-2 py-1 transition-colors shadow-sm" title="Refresh notes">↻</button>
-                    </div>
+                    <button onClick={() => refetchNotes()} className="text-xs text-amber-700/60 hover:text-amber-900 border border-amber-200 bg-white rounded-lg px-2 py-1 transition-colors shadow-sm" title="Refresh notes">↻</button>
                   </div>
 
                   {/* Error state */}
@@ -940,6 +912,30 @@ export default function CandidateDetail() {
                         })}
                       </div>
                     )}
+                  </div>
+                </div>
+
+                {/* Recent Activity Timestamp Box */}
+                <div className="flex-shrink-0 bg-white border border-slate-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-sm">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Recent Activity</p>
+                    <p className="text-xs font-medium text-slate-700 truncate mt-0.5">
+                      {(candidate as any).last_activity_label || "Profile updated"}
+                      {(candidate as any).last_activity_by ? ` · ${(candidate as any).last_activity_by}` : ""}
+                    </p>
+                  </div>
+                  <div className="text-right flex-shrink-0">
+                    <p className="text-xs font-semibold text-slate-800">
+                      {(candidate as any).last_activity_at
+                        ? new Date((candidate as any).last_activity_at).toLocaleString("en-AU", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : "—"}
+                    </p>
                   </div>
                 </div>
               </div>

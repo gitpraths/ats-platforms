@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, Search, BarChart2, Users, Briefcase, TrendingUp, Building2, MapPin, ChevronUp, ChevronDown } from "lucide-react";
 import { format, startOfMonth, parseISO } from "date-fns";
 import { api } from "../lib/api";
+import { exportToExcel } from "../lib/excelExport";
 import { formatName } from "../lib/utils";
 import type { Employer, Provider, WelfareCheckType } from "../types";
 import WelfareCheckDots from "../components/WelfareCheckDots";
@@ -107,16 +108,18 @@ export default function Reports() {
   const [filterEmployer, setFilterEmployer] = useState("");
   const [filterProvider, setFilterProvider] = useState("");
   const [filterStatus,   setFilterStatus]   = useState("");
+  const [dateSort,       setDateSort]       = useState<"newest" | "oldest">("newest");
   const [providerView,   setProviderView]   = useState<"site" | "monthly">("site");
   const [hasSearched,    setHasSearched]    = useState(false);
 
   const [applied, setApplied] = useState({
     from: defaultFrom, to: defaultTo,
     employer: "", provider: "", status: "",
+    sort: "newest" as "newest" | "oldest",
   });
 
   function applyFilters() {
-    setApplied({ from, to, employer: filterEmployer, provider: filterProvider, status: filterStatus });
+    setApplied({ from, to, employer: filterEmployer, provider: filterProvider, status: filterStatus, sort: dateSort });
     setHasSearched(true);
   }
 
@@ -145,9 +148,9 @@ export default function Reports() {
   });
 
   const { data: placementReport = [], isLoading: loadingPlacements } = useQuery<PlacementReport[]>({
-    queryKey: ["report-placements", applied.from, applied.to, applied.employer, applied.provider],
+    queryKey: ["report-placements", applied.from, applied.to, applied.employer, applied.provider, applied.sort],
     queryFn:  () => {
-      const p = new URLSearchParams({ from: applied.from, to: applied.to, limit: "1000" });
+      const p = new URLSearchParams({ from: applied.from, to: applied.to, sort: applied.sort, limit: "1000" });
       if (applied.employer) p.set("employer_id", applied.employer);
       if (applied.provider) p.set("provider_id", applied.provider);
       return api.get<PlacementReport[]>(`/reports/placements?${p}`);
@@ -219,7 +222,86 @@ export default function Reports() {
   const sortedStaff      = useMemo(() => sortedData(staffReport, staffSort),     [staffReport, staffSort]);
   const sortedVacancies  = useMemo(() => sortedData(vacancyReport, vacSort),     [vacancyReport, vacSort]);
 
-  // ── Export ───────────────────────────────────────────────────────────────────
+  // ── Export Excel (.xlsx) ────────────────────────────────────────────────────
+  function handleExportExcel() {
+    if (tab === "provider") {
+      if (providerView === "monthly") {
+        exportToExcel(
+          placementsByMonth,
+          [
+            { header: "Month", accessor: (r) => r.month },
+            { header: "Total Placements", accessor: (r) => r.total },
+            { header: "Confirmed", accessor: (r) => r.confirmed },
+          ],
+          "WorkVision_Provider_Monthly",
+          "Provider Monthly"
+        );
+      } else {
+        exportToExcel(
+          sortedProviders,
+          [
+            { header: "Provider", accessor: (r) => r.provider_name },
+            { header: "Total Candidates", accessor: (r) => r.total_candidates },
+            { header: "Placed", accessor: (r) => r.placed_candidates },
+            { header: "Job Seeking", accessor: (r) => r.job_seeking_candidates },
+            { header: "Placement Rate", accessor: (r) => r.placement_rate },
+          ],
+          "WorkVision_Provider_Report",
+          "Providers"
+        );
+      }
+    } else if (tab === "staff") {
+      exportToExcel(
+        sortedStaff,
+        [
+          { header: "Staff Member", accessor: (r) => r.user_name },
+          { header: "Role", accessor: (r) => r.role },
+          { header: "Jobs Assigned", accessor: (r) => r.jobs_assigned },
+          { header: "Active Jobs", accessor: (r) => r.active_jobs },
+          { header: "Candidates Managed", accessor: (r) => r.candidates_managed ?? 0 },
+          { header: "Placements", accessor: (r) => r.total_placements },
+          { header: "Conversion Rate", accessor: (r) => r.total_applications > 0 ? `${Math.round((r.total_placements / r.total_applications) * 100)}%` : "0%" },
+        ],
+        "WorkVision_Staff_KPI_Report",
+        "Staff KPI"
+      );
+    } else if (tab === "placement_monthly") {
+      exportToExcel(
+        placementReport,
+        [
+          { header: "SR #", accessor: (r) => r.candidate_sr_no || "" },
+          { header: "Candidate", accessor: (r) => r.candidate_name },
+          { header: "Job", accessor: (r) => r.job_title },
+          { header: "Employer", accessor: (r) => r.employer_name },
+          { header: "Provider", accessor: (r) => r.provider_name },
+          { header: "Managed By", accessor: (r) => r.staff_name || "—" },
+          { header: "Start Date", accessor: (r) => r.start_date },
+          { header: "Status", accessor: (r) => r.employment_status || "Active" },
+          { header: "Confirmed", accessor: (r) => r.confirmed_by_employer ? "Yes" : "Pending" },
+        ],
+        "WorkVision_Placements_Report",
+        "Placements"
+      );
+    } else {
+      exportToExcel(
+        sortedVacancies,
+        [
+          { header: "Title", accessor: (r) => r.title },
+          { header: "Employer", accessor: (r) => r.employer_name || "—" },
+          { header: "Status", accessor: (r) => r.status },
+          { header: "Work Type", accessor: (r) => r.vacancy_type || "—" },
+          { header: "Location", accessor: (r) => r.work_location || [r.city, r.state].filter(Boolean).join(", ") || "—" },
+          { header: "Positions", accessor: (r) => r.positions_count || 1 },
+          { header: "Applicants", accessor: (r) => r.application_count || 0 },
+          { header: "Created", accessor: (r) => r.created_at ? format(parseISO(r.created_at), "yyyy-MM-dd") : "—" },
+        ],
+        "WorkVision_Vacancies_Report",
+        "Vacancies"
+      );
+    }
+  }
+
+  // ── Export CSV ───────────────────────────────────────────────────────────────
   function handleExport() {
     const d = format(new Date(), "yyyy-MM-dd");
     if (tab === "provider") {
@@ -309,10 +391,16 @@ export default function Reports() {
           <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Reports</h1>
           <p className="text-sm text-slate-500 mt-0.5">Provider, placement, staff and vacancy analytics</p>
         </div>
-        <button onClick={handleExport}
-          className="flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg text-sm font-medium hover:bg-[#d07d20] transition-colors">
-          <Download size={14} /> Export CSV
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={handleExportExcel}
+            className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors">
+            <Download size={14} /> Export Excel
+          </button>
+          <button onClick={handleExport}
+            className="flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg text-sm font-medium hover:bg-[#d07d20] transition-colors">
+            <Download size={14} /> Export CSV
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}
@@ -375,6 +463,21 @@ export default function Reports() {
                   allLabel="All Providers"
                   placeholder="Search provider..."
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Sort By Date</label>
+                <select
+                  value={dateSort}
+                  onChange={(e) => {
+                    const v = e.target.value as "newest" | "oldest";
+                    setDateSort(v);
+                    setApplied((prev) => ({ ...prev, sort: v }));
+                  }}
+                  className="border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#e88e2e]"
+                >
+                  <option value="newest">Newest First</option>
+                  <option value="oldest">Oldest First</option>
+                </select>
               </div>
             </>
           )}
