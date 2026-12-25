@@ -29,35 +29,33 @@ export default function Training() {
   }
 
   return (
-    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-3 sm:p-4 flex flex-col overflow-hidden">
-      <div className="w-full max-w-7xl xl:max-w-[1500px] 2xl:max-w-[1600px] mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-4 sm:p-5 flex flex-col min-h-0 overflow-hidden gap-3">
-        <div className="flex-none flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Training Program</h1>
-            <p className="text-sm text-slate-500 mt-0.5">Track enrolments and run cohort enrolments</p>
+    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-2.5 sm:p-3 flex flex-col overflow-hidden">
+      <div className="w-full max-w-7xl xl:max-w-[1500px] 2xl:max-w-[1600px] mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-3 sm:p-4 flex flex-col min-h-0 overflow-hidden gap-2">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as "enrolments" | "cohort")} className="flex-1 min-h-0 flex flex-col gap-2">
+          <div className="flex-none flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3 flex-wrap">
+              <h1 className="text-xl font-semibold text-slate-900 tracking-tight">Training Program</h1>
+              <TabsList className="h-8">
+                <TabsTrigger value="enrolments" className="text-xs px-3 py-1">Enrolments</TabsTrigger>
+                {canEnrol && <TabsTrigger value="cohort" className="text-xs px-3 py-1">Cohort enrol</TabsTrigger>}
+              </TabsList>
+            </div>
+            {canEnrol && (
+              <button
+                onClick={() => setShowAddModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#e88e2e] text-white rounded-lg text-xs font-medium hover:bg-[#d07d20] shadow-sm transition"
+              >
+                <UserPlus size={14} /> + Add Candidate
+              </button>
+            )}
           </div>
-          {canEnrol && (
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg text-sm font-medium hover:bg-[#d07d20] shadow-sm transition self-start sm:self-auto"
-            >
-              <UserPlus size={16} /> + Add Candidate
-            </button>
-          )}
-        </div>
 
-        <Tabs value={tab} onValueChange={(v) => setTab(v as "enrolments" | "cohort")} className="flex-1 min-h-0 flex flex-col">
-          <TabsList className="flex-none w-fit">
-            <TabsTrigger value="enrolments">Enrolments</TabsTrigger>
-            {canEnrol && <TabsTrigger value="cohort">Cohort enrol</TabsTrigger>}
-          </TabsList>
-
-          <TabsContent value="enrolments" className="mt-3 flex-1 min-h-0 overflow-y-auto pr-1">
+          <TabsContent value="enrolments" className="mt-0 flex-1 min-h-0 flex flex-col overflow-hidden">
             <EnrolmentsTab prefilter={prefilter} onPrefilterConsumed={() => setPrefilter(undefined)} />
           </TabsContent>
 
           {canEnrol && (
-            <TabsContent value="cohort" className="mt-3 flex-1 min-h-0 overflow-y-auto pr-1">
+            <TabsContent value="cohort" className="mt-0 flex-1 min-h-0 overflow-y-auto pr-1">
               <CohortEnrolTab onViewEnrolments={viewEnrolments} />
             </TabsContent>
           )}

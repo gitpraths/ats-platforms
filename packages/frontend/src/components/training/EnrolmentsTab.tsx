@@ -151,9 +151,9 @@ export function EnrolmentsTab({
     (stats?.failed ?? 0);
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col flex-1 min-h-0 gap-2">
       {/* Filter bar */}
-      <div className="bg-white rounded-xl shadow-sm p-4 space-y-3 border border-slate-200">
+      <div className="flex-none bg-white rounded-xl shadow-sm p-3 space-y-2 border border-slate-200">
         {/* Unified Color-Coded Clickable Status Tabs with Live Counts */}
         <div className="flex flex-wrap gap-2 items-center">
           <button
@@ -210,7 +210,7 @@ export function EnrolmentsTab({
       </div>
 
       {/* Top Pagination + Super Admin Bulk Delete */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
+      <div className="flex-none flex items-center justify-between gap-2 flex-wrap">
         <div className="flex-1">
           <Pagination
             page={page}
@@ -264,7 +264,7 @@ export function EnrolmentsTab({
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm mt-3 overflow-auto max-h-[calc(100vh-290px)] border border-slate-200">
+      <div className="bg-white rounded-xl shadow-sm flex-1 min-h-0 overflow-auto border border-slate-200">
         {isLoading ? (
           <p className="p-6 text-slate-500">Loading...</p>
         ) : rows.length === 0 ? (

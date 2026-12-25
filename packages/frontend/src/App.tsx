@@ -97,8 +97,13 @@ function AdminMenu() {
 function ProfileMenu() {
   const { user, logout } = useAuth();
   const [open, setOpen]  = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const ref              = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [user?.avatar_url]);
 
   useEffect(() => {
     function handler(e: MouseEvent) {
@@ -117,14 +122,19 @@ function ProfileMenu() {
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-2 hover:bg-slate-100 rounded-lg px-2 py-1.5 transition"
       >
-        {avatarSrc ? (
-          <img src={avatarSrc} alt="avatar" className="w-7 h-7 rounded-full object-cover" />
+        {avatarSrc && !avatarFailed ? (
+          <img
+            src={avatarSrc}
+            alt="avatar"
+            onError={() => setAvatarFailed(true)}
+            className="w-7 h-7 rounded-full object-cover"
+          />
         ) : (
           <div className="w-7 h-7 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">
             {initials}
           </div>
         )}
-        <span className="text-xs xl:text-[13px] text-slate-700 hidden lg:block max-w-[110px] truncate">{user?.name}</span>
+        <span className="text-xs text-slate-700 hidden 2xl:block max-w-[100px] truncate">{user?.name}</span>
         <ChevronDown size={14} className="text-gray-400" />
       </button>
 
@@ -168,7 +178,7 @@ function Layout({ children }: { children: React.ReactNode }) {
   const isAdmin = user?.role === "super_admin" || user?.role === "admin";
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-1 px-2 xl:px-2.5 text-xs xl:text-[13px] font-medium transition border-b-2 whitespace-nowrap shrink-0 ${
+    `flex items-center gap-1 px-1.5 xl:px-2 2xl:px-2.5 text-[11.5px] xl:text-xs font-medium transition border-b-2 whitespace-nowrap shrink-0 ${
       isActive
         ? "border-orange-500 text-slate-900 font-semibold"
         : "border-transparent text-slate-500 hover:text-slate-900"
@@ -185,43 +195,43 @@ function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#F1F5F9]">
-      <nav className="bg-white border-b border-slate-200 px-3 h-14 flex items-center justify-between gap-2 fixed top-0 inset-x-0 z-50 shadow-sm">
+      <nav className="bg-white border-b border-slate-200 px-2.5 h-14 flex items-center justify-between gap-1.5 fixed top-0 inset-x-0 z-50 shadow-sm">
         <div className="flex items-stretch h-full gap-0 min-w-0 overflow-x-auto no-scrollbar">
-          <a href="/dashboard" className="flex items-center gap-2 mr-2.5 pr-3 border-r border-slate-200 select-none py-1 group shrink-0" title="WorkVision Australia">
-            <img src="/favicon.svg" alt="WorkVision" className="h-7 w-auto object-contain transition-transform group-hover:scale-105" />
+          <a href="/dashboard" className="flex items-center gap-1.5 mr-2 pr-2.5 border-r border-slate-200 select-none py-1 group shrink-0" title="WorkVision Australia">
+            <img src="/favicon.svg" alt="WorkVision" className="h-6 w-auto object-contain transition-transform group-hover:scale-105" />
             <div className="flex flex-col leading-none">
-              <span className="text-[1.02rem] font-bold tracking-tight leading-none" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>
+              <span className="text-[0.95rem] font-bold tracking-tight leading-none" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>
                 <span className="text-slate-900">Work</span><span className="text-[#E88E2E]">Vision</span>
               </span>
-              <span className="text-[0.58rem] font-semibold text-slate-500 tracking-[0.18em] uppercase mt-0.5" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>
+              <span className="text-[0.52rem] font-semibold text-slate-500 tracking-[0.16em] uppercase mt-0.5" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>
                 AUSTRALIA
               </span>
             </div>
           </a>
-          <NavLink to="/dashboard" className={navClass}><LayoutDashboard size={14} />Dashboard</NavLink>
+          <NavLink to="/dashboard" className={navClass}><LayoutDashboard size={13} className="hidden xl:inline-block" />Dashboard</NavLink>
           {canViewCandidates && (
-            <NavLink to="/candidates" className={navClass}><Users size={14} />Candidates</NavLink>
+            <NavLink to="/candidates" className={navClass}><Users size={13} className="hidden xl:inline-block" />Candidates</NavLink>
           )}
           {canViewPlacements && (
-            <NavLink to="/placements" className={navClass}><UserCheck size={14} />Placements</NavLink>
+            <NavLink to="/placements" className={navClass}><UserCheck size={13} className="hidden xl:inline-block" />Placements</NavLink>
           )}
           {canViewImportantUpdates && (
-            <NavLink to="/hiring-board" className={navClass}><Columns size={14} />Important Updates</NavLink>
+            <NavLink to="/hiring-board" className={navClass}><Columns size={13} className="hidden xl:inline-block" />Important Updates</NavLink>
           )}
           {canViewJobs && (
-            <NavLink to="/jobs" className={navClass}><Briefcase size={14} />Vacancies</NavLink>
+            <NavLink to="/jobs" className={navClass}><Briefcase size={13} className="hidden xl:inline-block" />Vacancies</NavLink>
           )}
           {canViewEmployers && (
-            <NavLink to="/employers" className={navClass}><Building2 size={14} />Employers</NavLink>
+            <NavLink to="/employers" className={navClass}><Building2 size={13} className="hidden xl:inline-block" />Employers</NavLink>
           )}
           {canViewProviders && (
-            <NavLink to="/providers" className={navClass}><MapPinIcon size={14} />Providers</NavLink>
+            <NavLink to="/providers" className={navClass}><MapPinIcon size={13} className="hidden xl:inline-block" />Providers</NavLink>
           )}
           {canViewTraining && (
-            <NavLink to="/training" className={navClass}><Table2 size={14} />Training Program</NavLink>
+            <NavLink to="/training" className={navClass}><Table2 size={13} className="hidden xl:inline-block" />Training Program</NavLink>
           )}
           {canViewReports && (
-            <NavLink to="/reports" className={navClass}><BarChart2 size={14} />Reports</NavLink>
+            <NavLink to="/reports" className={navClass}><BarChart2 size={13} className="hidden xl:inline-block" />Reports</NavLink>
           )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
