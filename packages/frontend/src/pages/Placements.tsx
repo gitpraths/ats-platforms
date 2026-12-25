@@ -287,9 +287,10 @@ export default function Placements() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] px-4 py-4 sm:px-6 sm:py-5">
-      <div className="max-w-7xl mx-auto border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-6 space-y-5">
-        <div className="flex items-center justify-between mb-6">
+    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-3 sm:p-4 flex flex-col overflow-hidden">
+      <div className="w-full max-w-7xl xl:max-w-[1440px] mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-4 sm:p-5 flex flex-col min-h-0 overflow-hidden gap-3">
+        <div className="flex-none space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Placements</h1>
           <p className="text-sm text-slate-500 mt-0.5">Track candidate placements and welfare checks</p>
@@ -436,10 +437,11 @@ export default function Placements() {
 
       {/* Top pagination */}
       <Pagination page={page} totalPages={placementPages} total={placementTotal}
-        perPage={PER_PAGE} onChange={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} label="placements" />
+        perPage={PER_PAGE} onChange={(p) => { setPage(p); }} label="placements" />
+      </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm sticky-table-container">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 sticky-table-container flex-1 min-h-0">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 border-b select-none">
             <tr>
@@ -719,8 +721,10 @@ export default function Placements() {
         </table>
       </div>
 
-      <Pagination page={page} totalPages={placementPages} total={placementTotal}
-        perPage={PER_PAGE} onChange={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} label="placements" />
+      <div className="flex-none">
+        <Pagination page={page} totalPages={placementPages} total={placementTotal}
+          perPage={PER_PAGE} onChange={(p) => { setPage(p); }} label="placements" />
+      </div>
 
       {invoicingPlacement && (
         <GeneratePlacementInvoiceModal

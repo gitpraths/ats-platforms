@@ -383,10 +383,11 @@ export default function Reports() {
   const tdCls = "px-4 py-3 text-sm";
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] px-4 py-4 sm:px-6 sm:py-5">
-      <div className="max-w-7xl mx-auto border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-6 space-y-5">
+    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-3 sm:p-4 flex flex-col overflow-hidden">
+      <div className="w-full max-w-7xl mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-4 sm:p-5 flex flex-col min-h-0 overflow-hidden gap-3">
+        <div className="flex-none space-y-3">
         {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Reports</h1>
           <p className="text-sm text-slate-500 mt-0.5">Provider, placement, staff and vacancy analytics</p>
@@ -416,7 +417,7 @@ export default function Reports() {
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-4 mb-5">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-3">
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <label className="block text-xs font-medium text-slate-500 mb-1">From</label>
@@ -516,7 +517,9 @@ export default function Reports() {
           </button>
         </div>
       </div>
+      </div>
 
+      <div className="flex-1 min-h-0 overflow-y-auto sticky-table-container pr-1">
       {/* ── Tab 1: Provider Report Site Wise / Monthly ── */}
       {tab === "provider" && (
         <div>
@@ -828,6 +831,7 @@ export default function Reports() {
           </table>
         </div>
       )}
+      </div>
       </div>
     </div>
   );

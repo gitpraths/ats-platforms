@@ -291,10 +291,11 @@ export default function Jobs() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] px-4 py-4 sm:px-6 sm:py-5">
-      <div className="max-w-7xl mx-auto border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-6 space-y-5">
+    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-3 sm:p-4 flex flex-col overflow-hidden">
+      <div className="w-full max-w-7xl mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-4 sm:p-5 flex flex-col min-h-0 overflow-hidden gap-3">
+        <div className="flex-none space-y-3">
         {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Vacancies</h1>
           {selectedJobIds.size > 0 && (
@@ -434,7 +435,9 @@ export default function Jobs() {
           />
         </div>
       </div>
+      </div>
 
+      <div className="flex-1 min-h-0 overflow-y-auto pr-1">
       {isLoading ? (
         <p className="text-slate-500">Loading...</p>
       ) : jobs.length === 0 ? (
@@ -604,6 +607,7 @@ export default function Jobs() {
             perPage={PER_PAGE} onChange={goTo} />
         </>
       )}
+      </div>
 
       <CreateJobDialog isOpen={dialogOpen} onClose={() => setDialogOpen(false)} />
 

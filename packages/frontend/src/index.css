@@ -13,7 +13,6 @@
 
 /* Global sticky table headers inside scrollable table containers */
 .sticky-table-container {
-  max-height: calc(100vh - 230px);
   overflow: auto;
 }
 

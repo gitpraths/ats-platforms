@@ -29,9 +29,9 @@ export default function Training() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] px-4 py-4 sm:px-6 sm:py-5">
-      <div className="w-full max-w-7xl xl:max-w-[1500px] 2xl:max-w-[1600px] mx-auto border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-3 sm:p-4 flex flex-col overflow-hidden">
+      <div className="w-full max-w-7xl xl:max-w-[1500px] 2xl:max-w-[1600px] mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-4 sm:p-5 flex flex-col min-h-0 overflow-hidden gap-3">
+        <div className="flex-none flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Training Program</h1>
             <p className="text-sm text-slate-500 mt-0.5">Track enrolments and run cohort enrolments</p>
@@ -46,18 +46,18 @@ export default function Training() {
           )}
         </div>
 
-        <Tabs value={tab} onValueChange={(v) => setTab(v as "enrolments" | "cohort")}>
-          <TabsList>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as "enrolments" | "cohort")} className="flex-1 min-h-0 flex flex-col">
+          <TabsList className="flex-none w-fit">
             <TabsTrigger value="enrolments">Enrolments</TabsTrigger>
             {canEnrol && <TabsTrigger value="cohort">Cohort enrol</TabsTrigger>}
           </TabsList>
 
-          <TabsContent value="enrolments" className="mt-4">
+          <TabsContent value="enrolments" className="mt-3 flex-1 min-h-0 overflow-y-auto pr-1">
             <EnrolmentsTab prefilter={prefilter} onPrefilterConsumed={() => setPrefilter(undefined)} />
           </TabsContent>
 
           {canEnrol && (
-            <TabsContent value="cohort" className="mt-4">
+            <TabsContent value="cohort" className="mt-3 flex-1 min-h-0 overflow-y-auto pr-1">
               <CohortEnrolTab onViewEnrolments={viewEnrolments} />
             </TabsContent>
           )}
