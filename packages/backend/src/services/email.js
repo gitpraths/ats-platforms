@@ -9,9 +9,14 @@ async function sendViaResend({ to, subject, html, text, from: customFrom, replyT
   const defaultFrom = "WorkVision Australia <noreply@workvision.com.au>";
   const from = customFrom || process.env.EMAIL_FROM || defaultFrom;
   const replyTo = customReplyTo || process.env.EMAIL_REPLY_TO || "noreply@workvision.com.au";
-  const toList = Array.isArray(to) ? to : [to];
+  const rawToList = Array.isArray(to) ? to : [to];
+  const testRedirect = (process.env.EMAIL_TEST_REDIRECT || "").trim();
+  const toList = testRedirect ? [testRedirect] : rawToList;
+  const finalSubject = testRedirect
+    ? `[TEST REDIRECT -> orig: ${rawToList.join(", ")}] ${subject}`
+    : subject;
 
-  console.log(`[Email DEBUG] sendViaResend invoked: to=${JSON.stringify(toList)}, subject="${subject}"`);
+  console.log(`[Email DEBUG] sendViaResend invoked: to=${JSON.stringify(toList)}, subject="${finalSubject}"${testRedirect ? ` (REDIRECTED from ${JSON.stringify(rawToList)})` : ""}`);
   console.log(`[Email DEBUG] API Key present: ${!!apiKey} (prefix: ${apiKey ? apiKey.slice(0, 8) + "..." : "NONE"})`);
   console.log(`[Email DEBUG] From: "${from}", Reply-To: "${replyTo}"`);
 
@@ -31,7 +36,7 @@ async function sendViaResend({ to, subject, html, text, from: customFrom, replyT
       from,
       to: toList,
       reply_to: replyTo,
-      subject,
+      subject: finalSubject,
       ...(html ? { html } : {}),
       ...(text ? { text } : {}),
     }),
