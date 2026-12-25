@@ -840,9 +840,9 @@ export default function CandidateDetail() {
                   </div>
                 )}
 
-                {/* Documents — fills remaining height */}
-                <div className="flex-1 min-h-0 bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col" style={{boxShadow: '0 1px 3px rgba(0,0,0,0.06), 0 6px 18px rgba(15,23,42,0.07)'}}>
-                  <div className="flex items-center justify-between px-5 py-2 bg-indigo-50 border-b border-indigo-100 flex-shrink-0">
+                {/* Documents — wraps content cleanly so Recent Activity sits right underneath */}
+                <div className="flex-shrink-0 bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col" style={{boxShadow: '0 1px 3px rgba(0,0,0,0.06), 0 6px 18px rgba(15,23,42,0.07)'}}>
+                  <div className="flex items-center justify-between px-4 py-2.5 bg-indigo-50 border-b border-indigo-100 flex-shrink-0">
                     <h3 className="text-sm font-semibold text-indigo-900">
                       Documents{documents.length > 0 && <span className="ml-1.5 text-xs font-normal text-indigo-500">({documents.length})</span>}
                     </h3>
@@ -859,9 +859,9 @@ export default function CandidateDetail() {
                       </div>
                     )}
                   </div>
-                  <div className="flex-1 overflow-auto">
+                  <div className="max-h-[260px] overflow-y-auto">
                     {documents.length === 0 ? (
-                      <div className="flex items-center gap-2.5 px-5 py-3 text-slate-400">
+                      <div className="flex items-center gap-2.5 px-4 py-3.5 text-slate-400">
                         <FileText size={14} className="text-slate-300" />
                         <span className="text-xs">No documents uploaded yet{canWrite && " — upload using the buttons above"}.</span>
                       </div>
@@ -877,35 +877,39 @@ export default function CandidateDetail() {
                           const viewUrl     = `${BASE_URL}/api/candidates/${id}/documents/${doc.id}/view?token=${token}`;
                           const downloadUrl = `${BASE_URL}/api/candidates/${id}/documents/${doc.id}/download?token=${token}`;
                           return (
-                            <div key={doc.id} className="flex items-center gap-3 px-5 py-1.5 hover:bg-blue-50/30 transition-colors">
-                              <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${iconBg}`}>
-                                <FileText size={13} />
+                            <div key={doc.id} className="px-4 py-2.5 hover:bg-blue-50/30 transition-colors space-y-1.5">
+                              <div className="flex items-center gap-2.5">
+                                <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${iconBg}`}>
+                                  <FileText size={13} />
+                                </div>
+                                <p className="text-xs font-semibold text-slate-900 truncate flex-1 min-w-0" title={doc.file_name}>
+                                  {doc.file_name}
+                                </p>
+                                <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full flex-shrink-0 ${DOC_TYPE_BADGE[doc.document_type] ?? DOC_TYPE_BADGE.other}`}>
+                                  {DOC_TYPE_LABEL[doc.document_type] ?? doc.document_type}
+                                </span>
                               </div>
-                              <div className="flex-1 min-w-0">
-                                <p className="text-xs font-semibold text-slate-900 truncate">{doc.file_name}</p>
-                                <p className="text-[10px] text-slate-400">
+                              <div className="flex items-center justify-between pl-9 gap-2">
+                                <p className="text-[11px] text-slate-400">
                                   {fmtDate(doc.created_at)}
                                   {doc.file_size && ` · ${Math.round(doc.file_size / 1024)} KB`}
                                 </p>
-                              </div>
-                              <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full flex-shrink-0 ${DOC_TYPE_BADGE[doc.document_type] ?? DOC_TYPE_BADGE.other}`}>
-                                {DOC_TYPE_LABEL[doc.document_type] ?? doc.document_type}
-                              </span>
-                              <div className="flex items-center gap-1 flex-shrink-0">
-                                <a href={viewUrl} target="_blank" rel="noopener noreferrer"
-                                  className="flex items-center gap-1 text-[10px] font-medium text-slate-600 border border-slate-200 hover:border-slate-300 rounded-md px-2 py-0.5 transition-colors">
-                                  <Eye size={10} /> View
-                                </a>
-                                <a href={downloadUrl} target="_blank" rel="noopener noreferrer"
-                                  className="flex items-center gap-1 text-[10px] text-slate-500 border border-slate-200 rounded-md px-2 py-0.5 hover:bg-slate-50 transition-colors">
-                                  <Download size={10} /> Download
-                                </a>
-                                {isAdmin && (
-                                  <button onClick={() => { if (confirm("Delete this document?")) deleteDoc.mutate(doc.id); }}
-                                    className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors">
-                                    <Trash2 size={11} />
-                                  </button>
-                                )}
+                                <div className="flex items-center gap-1 flex-shrink-0">
+                                  <a href={viewUrl} target="_blank" rel="noopener noreferrer"
+                                    className="flex items-center gap-1 text-[10px] font-medium text-slate-600 border border-slate-200 hover:border-slate-300 rounded-md px-2 py-0.5 transition-colors">
+                                    <Eye size={10} /> View
+                                  </a>
+                                  <a href={downloadUrl} target="_blank" rel="noopener noreferrer"
+                                    className="flex items-center gap-1 text-[10px] text-slate-500 border border-slate-200 rounded-md px-2 py-0.5 hover:bg-slate-50 transition-colors">
+                                    <Download size={10} /> Download
+                                  </a>
+                                  {isAdmin && (
+                                    <button onClick={() => { if (confirm("Delete this document?")) deleteDoc.mutate(doc.id); }}
+                                      className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors">
+                                      <Trash2 size={11} />
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           );
@@ -915,17 +919,11 @@ export default function CandidateDetail() {
                   </div>
                 </div>
 
-                {/* Recent Activity Timestamp Box */}
-                <div className="flex-shrink-0 bg-white border border-slate-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-sm">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Recent Activity</p>
-                    <p className="text-xs font-medium text-slate-700 truncate mt-0.5">
-                      {(candidate as any).last_activity_label || "Profile updated"}
-                      {(candidate as any).last_activity_by ? ` · ${(candidate as any).last_activity_by}` : ""}
-                    </p>
-                  </div>
-                  <div className="text-right flex-shrink-0">
-                    <p className="text-xs font-semibold text-slate-800">
+                {/* Recent Activity Timestamp Box — directly under Documents */}
+                <div className="flex-shrink-0 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+                  <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recent Activity</span>
+                    <span className="text-[11px] font-semibold text-slate-700">
                       {(candidate as any).last_activity_at
                         ? new Date((candidate as any).last_activity_at).toLocaleString("en-AU", {
                             day: "2-digit",
@@ -935,6 +933,14 @@ export default function CandidateDetail() {
                             minute: "2-digit",
                           })
                         : "—"}
+                    </span>
+                  </div>
+                  <div className="px-4 py-2.5">
+                    <p className="text-xs font-medium text-slate-700">
+                      {(candidate as any).last_activity_label || "Profile updated"}
+                      {(candidate as any).last_activity_by && (
+                        <span className="text-slate-500"> · by <strong className="text-slate-800">{(candidate as any).last_activity_by}</strong></span>
+                      )}
                     </p>
                   </div>
                 </div>
