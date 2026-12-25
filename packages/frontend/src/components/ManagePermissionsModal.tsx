@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { X, Check, ShieldCheck, Sparkles, AlertCircle } from "lucide-react";
+import { X, Check, ShieldCheck, Sparkles, AlertCircle, Lock } from "lucide-react";
 import { api } from "../lib/api";
+import { useAuth } from "../contexts/AuthContext";
 import type { User } from "../types";
 
 interface Props {
@@ -27,7 +28,16 @@ interface PermissionsData {
   catalog: PermissionModule[];
   role_defaults: Record<string, string[]>;
   all_permissions: string[];
+  super_admin_only_permissions?: string[];
 }
+
+export const SUPER_ADMIN_ONLY_PERMISSIONS = [
+  "candidates:delete",
+  "employers:delete",
+  "jobs:delete",
+  "placements:delete",
+  "training:delete",
+];
 
 const DEFAULT_CATALOG: PermissionModule[] = [
   {
@@ -93,6 +103,7 @@ const DEFAULT_CATALOG: PermissionModule[] = [
       { id: "placements:create",  label: "Create Placements",  description: "Assign talent and confirm job placements" },
       { id: "placements:welfare", label: "Log Welfare Checks", description: "Record post-placement contact and welfare notes" },
       { id: "placements:confirm", label: "Confirm Agreements", description: "Confirm employer placement agreements" },
+      { id: "placements:delete",  label: "Delete Placements",  description: "Permanently remove placement records (Super Admin only)" },
     ],
   },
   {
@@ -103,6 +114,7 @@ const DEFAULT_CATALOG: PermissionModule[] = [
       { id: "training:view",   label: "View Training",   description: "Browse courses, enrolments, and completion status" },
       { id: "training:enroll", label: "Enroll Talent",   description: "Enroll candidates into training courses" },
       { id: "training:manage", label: "Manage Courses",  description: "Create and configure courses, modules, and providers" },
+      { id: "training:delete", label: "Delete Enrolments", description: "Permanently remove training enrolment records (Super Admin only)" },
     ],
   },
   {
@@ -128,14 +140,15 @@ const DEFAULT_CATALOG: PermissionModule[] = [
 ];
 
 const DEFAULT_ALL_IDS = DEFAULT_CATALOG.flatMap((m) => m.permissions.map((p) => p.id));
+export const TOTAL_PERMISSIONS_COUNT = DEFAULT_ALL_IDS.length;
 
 const DEFAULT_ROLE_PRESETS: Record<string, string[]> = {
   super_admin: [...DEFAULT_ALL_IDS],
-  admin: [...DEFAULT_ALL_IDS],
+  admin: DEFAULT_ALL_IDS.filter((p) => !SUPER_ADMIN_ONLY_PERMISSIONS.includes(p)),
   staff: [
     "employers:view", "employers:create",
     "providers:view", "providers:create", "providers:edit", "providers:add_consultant",
-    "jobs:view", "jobs:create", "jobs:publish",
+    "jobs:view", "jobs:create", "jobs:edit",
     "important_updates:view",
     "candidates:view", "candidates:create", "candidates:edit",
     "placements:view", "placements:create", "placements:welfare",
@@ -146,30 +159,36 @@ const DEFAULT_ROLE_PRESETS: Record<string, string[]> = {
     "candidates:view", "candidates:create", "candidates:edit",
     "important_updates:view",
     "placements:view", "placements:welfare",
-    "training:view", "training:enroll", "training:manage",
+    "training:view", "training:enroll",
     "employers:view", "providers:view",
     "reports:view",
   ],
   marketing: [
     "jobs:view",
+    "employers:view",
     "reports:view", "reports:export",
   ],
 };
 
 export default function ManagePermissionsModal({ user, onClose }: Props) {
   const queryClient = useQueryClient();
+  const { user: me } = useAuth();
+  const isTargetSuperAdmin = user.role === "super_admin";
+  const isMeSuperAdmin = me?.role === "super_admin";
+
   const [selected, setSelected] = useState<Set<string>>(() => {
     if (Array.isArray(user.permissions) && user.permissions.length > 0) {
       return new Set(user.permissions);
     }
-    if (user.role === "super_admin" || user.role === "admin") {
+    if (user.role === "super_admin") {
       return new Set(DEFAULT_ALL_IDS);
     }
     return new Set(DEFAULT_ROLE_PRESETS[user.role] ?? []);
   });
+  const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
   const [saveError, setSaveError] = useState("");
 
-  const { data: rawData, isLoading } = useQuery<any>({
+  const { data: rawData } = useQuery<any>({
     queryKey: ["user-permissions", user.id],
     queryFn: () => api.get<any>(`/users/${user.id}/permissions`),
   });
@@ -178,6 +197,7 @@ export default function ManagePermissionsModal({ user, onClose }: Props) {
   const catalog = (payload?.catalog && payload.catalog.length > 0) ? payload.catalog : DEFAULT_CATALOG;
   const roleDefaults = (payload?.role_defaults && Object.keys(payload.role_defaults).length > 0) ? payload.role_defaults : DEFAULT_ROLE_PRESETS;
   const allIds = (payload?.all_permissions && payload.all_permissions.length > 0) ? payload.all_permissions : DEFAULT_ALL_IDS;
+  const superAdminOnlySet = new Set(payload?.super_admin_only_permissions ?? SUPER_ADMIN_ONLY_PERMISSIONS);
 
   const hasUserEdited = useRef(false);
 
@@ -191,8 +211,8 @@ export default function ManagePermissionsModal({ user, onClose }: Props) {
   }, [payload, user.permissions]);
 
   const saveMutation = useMutation({
-    mutationFn: (perms: string[]) =>
-      api.put(`/users/${user.id}/permissions`, { permissions: perms }),
+    mutationFn: ({ perms, role }: { perms: string[]; role?: string }) =>
+      api.put(`/users/${user.id}/permissions`, role ? { permissions: perms, role } : { permissions: perms }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       queryClient.invalidateQueries({ queryKey: ["user-permissions", user.id] });
@@ -202,7 +222,9 @@ export default function ManagePermissionsModal({ user, onClose }: Props) {
   });
 
   function togglePermission(id: string) {
+    if (!isTargetSuperAdmin && superAdminOnlySet.has(id)) return;
     hasUserEdited.current = true;
+    setSelectedPreset(null);
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -213,22 +235,34 @@ export default function ManagePermissionsModal({ user, onClose }: Props) {
 
   function applyPreset(presetName: string) {
     hasUserEdited.current = true;
-    const preset = roleDefaults[presetName] ?? [];
-    setSelected(new Set(preset));
+    setSelectedPreset(presetName);
+    const rawPreset = roleDefaults[presetName] ?? [];
+    const filtered = presetName === "super_admin" || isTargetSuperAdmin
+      ? rawPreset
+      : rawPreset.filter((id) => !superAdminOnlySet.has(id));
+    setSelected(new Set(filtered));
   }
 
   function selectAll(check: boolean) {
     hasUserEdited.current = true;
-    if (check) setSelected(new Set(allIds));
-    else setSelected(new Set());
+    setSelectedPreset(null);
+    if (check) {
+      const allowed = isTargetSuperAdmin ? allIds : allIds.filter((id) => !superAdminOnlySet.has(id));
+      setSelected(new Set(allowed));
+    } else {
+      setSelected(new Set());
+    }
   }
 
   function toggleCategory(permIds: string[]) {
     hasUserEdited.current = true;
-    const allChecked = permIds.every((id) => selected.has(id));
+    setSelectedPreset(null);
+    const editableIds = isTargetSuperAdmin ? permIds : permIds.filter((id) => !superAdminOnlySet.has(id));
+    if (editableIds.length === 0) return;
+    const allChecked = editableIds.every((id) => selected.has(id));
     setSelected((prev) => {
       const next = new Set(prev);
-      permIds.forEach((id) => {
+      editableIds.forEach((id) => {
         if (allChecked) next.delete(id);
         else next.add(id);
       });
@@ -238,12 +272,19 @@ export default function ManagePermissionsModal({ user, onClose }: Props) {
 
   function handleSave() {
     setSaveError("");
-    saveMutation.mutate(Array.from(selected));
+    const perms = Array.from(selected).filter((id) =>
+      isTargetSuperAdmin || selectedPreset === "super_admin" || !superAdminOnlySet.has(id)
+    );
+    const roleToSync = (!isTargetSuperAdmin && selectedPreset && selectedPreset !== user.role)
+      ? selectedPreset
+      : undefined;
+    saveMutation.mutate({ perms, role: roleToSync });
   }
 
-  const roleLabel = user.role.replace(/_/g, " ").toUpperCase();
-  const totalCount = allIds.length || 26;
-  const selectedCount = selected.size;
+  const effectiveRole = selectedPreset ?? user.role;
+  const roleLabel = effectiveRole.replace(/_/g, " ").toUpperCase();
+  const totalCount = allIds.length || TOTAL_PERMISSIONS_COUNT;
+  const selectedCount = Array.from(selected).filter((id) => allIds.includes(id)).length;
 
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
@@ -281,38 +322,60 @@ export default function ManagePermissionsModal({ user, onClose }: Props) {
             <span className="font-semibold text-slate-700 flex items-center gap-1">
               <Sparkles size={13} className="text-amber-500" /> Presets:
             </span>
-            <button
-              type="button"
-              onClick={() => applyPreset("super_admin")}
-              className="px-2.5 py-1 bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 rounded-md text-xs font-medium transition"
-            >
-              Super Admin
-            </button>
+            {isMeSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => applyPreset("super_admin")}
+                className={`px-2.5 py-1 border rounded-md text-xs font-medium transition ${
+                  selectedPreset === "super_admin"
+                    ? "bg-purple-600 text-white border-purple-700 shadow-xs"
+                    : "bg-white hover:bg-purple-50 text-purple-700 border-purple-200"
+                }`}
+              >
+                Super Admin
+              </button>
+            )}
             <button
               type="button"
               onClick={() => applyPreset("admin")}
-              className="px-2.5 py-1 bg-white hover:bg-red-50 text-red-600 border border-red-200 rounded-md text-xs font-medium transition"
+              className={`px-2.5 py-1 border rounded-md text-xs font-medium transition ${
+                selectedPreset === "admin"
+                  ? "bg-red-600 text-white border-red-700 shadow-xs"
+                  : "bg-white hover:bg-red-50 text-red-600 border-red-200"
+              }`}
             >
               Admin
             </button>
             <button
               type="button"
               onClick={() => applyPreset("staff")}
-              className="px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-md text-xs font-medium transition"
+              className={`px-2.5 py-1 border rounded-md text-xs font-medium transition ${
+                selectedPreset === "staff"
+                  ? "bg-blue-600 text-white border-blue-700 shadow-xs"
+                  : "bg-white hover:bg-blue-50 text-blue-700 border-blue-200"
+              }`}
             >
               Staff
             </button>
             <button
               type="button"
               onClick={() => applyPreset("hr")}
-              className="px-2.5 py-1 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md text-xs font-medium transition"
+              className={`px-2.5 py-1 border rounded-md text-xs font-medium transition ${
+                selectedPreset === "hr"
+                  ? "bg-emerald-600 text-white border-emerald-700 shadow-xs"
+                  : "bg-white hover:bg-emerald-50 text-emerald-700 border-emerald-200"
+              }`}
             >
               HR
             </button>
             <button
               type="button"
               onClick={() => applyPreset("marketing")}
-              className="px-2.5 py-1 bg-white hover:bg-amber-50 text-amber-700 border border-amber-200 rounded-md text-xs font-medium transition"
+              className={`px-2.5 py-1 border rounded-md text-xs font-medium transition ${
+                selectedPreset === "marketing"
+                  ? "bg-amber-600 text-white border-amber-700 shadow-xs"
+                  : "bg-white hover:bg-amber-50 text-amber-700 border-amber-200"
+              }`}
             >
               Marketing
             </button>
@@ -352,25 +415,37 @@ export default function ManagePermissionsModal({ user, onClose }: Props) {
 
                   <div className="grid sm:grid-cols-2 gap-3 text-xs">
                     {mod.permissions.map((perm) => {
-                      const isChecked = selected.has(perm.id);
+                      const isSuperOnly = superAdminOnlySet.has(perm.id);
+                      const isLocked = isSuperOnly && !isTargetSuperAdmin && selectedPreset !== "super_admin";
+                      const isChecked = !isLocked && selected.has(perm.id);
                       return (
                         <label
                           key={perm.id}
-                          className={`flex items-start gap-2.5 p-2 rounded-lg cursor-pointer border transition ${
-                            isChecked
-                              ? "bg-orange-50/40 border-orange-200/80"
-                              : "hover:bg-slate-50 border-transparent hover:border-slate-100"
+                          className={`flex items-start gap-2.5 p-2 rounded-lg border transition ${
+                            isLocked
+                              ? "bg-slate-50 border-slate-100 opacity-60 cursor-not-allowed"
+                              : isChecked
+                                ? "bg-orange-50/40 border-orange-200/80 cursor-pointer"
+                                : "hover:bg-slate-50 border-transparent hover:border-slate-100 cursor-pointer"
                           }`}
                         >
                           <input
                             type="checkbox"
                             checked={isChecked}
+                            disabled={isLocked}
                             onChange={() => togglePermission(perm.id)}
-                            className="mt-0.5 rounded text-[#e88e2e] focus:ring-[#e88e2e] w-4 h-4 cursor-pointer"
+                            className="mt-0.5 rounded text-[#e88e2e] focus:ring-[#e88e2e] w-4 h-4 cursor-pointer disabled:cursor-not-allowed"
                           />
-                          <div>
-                            <div className={`font-semibold ${isChecked ? "text-slate-900" : "text-slate-700"}`}>
-                              {perm.label}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className={`font-semibold ${isChecked ? "text-slate-900" : "text-slate-700"}`}>
+                                {perm.label}
+                              </span>
+                              {isSuperOnly && (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                                  <Lock size={9} /> Super Admin only
+                                </span>
+                              )}
                             </div>
                             <div className="text-slate-400 text-[11px] leading-snug">{perm.description}</div>
                           </div>

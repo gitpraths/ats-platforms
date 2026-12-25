@@ -69,14 +69,29 @@ export async function initDatabase() {
       logger.warn("[DB Init] Notice on users.permissions column addition: " + err.message);
     });
 
-    // 6. Ensure Super Admins (kavil@workvision.com.au & dhaval@workvision.com.au) exist and are protected
+    // 5b. Ensure users_role_check allows super_admin, hr, marketing (plus all legacy roles)
+    await pool.query(`
+      ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (
+        role IN (
+          'super_admin', 'admin', 'staff', 'hr', 'marketing',
+          'recruiter_admin', 'recruiter', 'hiring_manager', 'provider', 'training_admin'
+        )
+      );
+    `).catch((err) => {
+      logger.warn("[DB Init] Notice on users_role_check update: " + err.message);
+    });
+
+    // 6. Ensure Super Admins (kavil, dhaval, admin@workvision.com.au) exist and are protected
     const { SUPER_ADMIN_EMAILS, ROLE_DEFAULTS } = await import("./permissions.js");
     await pool.query(
       `UPDATE users
        SET role = 'super_admin', permissions = $1
        WHERE LOWER(TRIM(email)) = ANY($2::text[])`,
       [JSON.stringify(ROLE_DEFAULTS.super_admin), SUPER_ADMIN_EMAILS.map((e) => e.toLowerCase())]
-    ).catch(() => {});
+    ).catch((err) => {
+      logger.warn("[DB Init] Notice on Super Admin promotion: " + err.message);
+    });
 
     // 7. Backfill users with empty permissions with their role defaults
     for (const [role, perms] of Object.entries(ROLE_DEFAULTS)) {
@@ -107,6 +122,107 @@ export async function initDatabase() {
       ALTER TABLE applications ADD COLUMN IF NOT EXISTS deleted_by UUID REFERENCES users(id);
     `).catch((err) => {
       logger.warn("[DB Init] Notice on applications.deleted_by column addition: " + err.message);
+    });
+
+    // 10. Replace full UNIQUE(job_id, candidate_id) with partial unique index so soft-deleted
+    //     applications do not block re-referring a candidate to the same vacancy
+    await pool.query(`
+      ALTER TABLE applications DROP CONSTRAINT IF EXISTS applications_job_id_candidate_id_key;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_applications_active_job_candidate
+        ON applications (job_id, candidate_id)
+        WHERE deleted_at IS NULL;
+    `).catch((err) => {
+      logger.warn("[DB Init] Notice on applications partial unique index: " + err.message);
+    });
+
+    // 11. Additive columns for Day 1–3 features (star candidates, staff email signature)
+    await pool.query(`
+      ALTER TABLE candidates ADD COLUMN IF NOT EXISTS is_starred BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_signature TEXT;
+    `).catch((err) => {
+      logger.warn("[DB Init] Notice on additive columns (is_starred / email_signature): " + err.message);
+    });
+
+    // 12. Create in-app staff notifications table
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS notifications (
+        id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        recipient_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        actor_user_id     UUID REFERENCES users(id) ON DELETE SET NULL,
+        type              TEXT NOT NULL,
+        title             TEXT NOT NULL,
+        message           TEXT,
+        link              TEXT,
+        is_read           BOOLEAN NOT NULL DEFAULT false,
+        created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_notifications_recipient
+        ON notifications (recipient_user_id, is_read, created_at DESC);
+    `).catch((err) => {
+      logger.warn("[DB Init] Notice on notifications table creation: " + err.message);
+    });
+
+    // 13. Backfill sequential integer job_number for any jobs missing one
+    await pool.query(`
+      WITH max_num AS (
+        SELECT COALESCE(MAX(job_number), 0) AS m FROM jobs
+      ),
+      missing AS (
+        SELECT id, ROW_NUMBER() OVER (ORDER BY created_at ASC, id ASC) AS rn
+        FROM jobs
+        WHERE job_number IS NULL
+      )
+      UPDATE jobs j
+      SET job_number = (max_num.m + missing.rn)
+      FROM missing, max_num
+      WHERE j.id = missing.id;
+    `).catch((err) => {
+      logger.warn("[DB Init] Notice on jobs.job_number backfill: " + err.message);
+    });
+
+    // 14. Backfill missing 5 welfare_checks rows for all existing placements with 0 rows
+    //     and sync uncompleted welfare check dates that drifted from placements.start_date
+    await pool.query(`
+      INSERT INTO welfare_checks (placement_id, check_type, due_date)
+      SELECT p.id, v.check_type,
+        CASE v.check_type
+          WHEN 'day_1'   THEN (p.start_date + INTERVAL '1 day')::date
+          WHEN 'week_1'  THEN (p.start_date + INTERVAL '7 days')::date
+          WHEN 'month_1' THEN (p.start_date + INTERVAL '1 month')::date
+          WHEN 'month_3' THEN (p.start_date + INTERVAL '3 months')::date
+          WHEN 'month_6' THEN (p.start_date + INTERVAL '6 months')::date
+        END AS due_date
+      FROM placements p
+      CROSS JOIN (VALUES ('day_1'), ('week_1'), ('month_1'), ('month_3'), ('month_6')) AS v(check_type)
+      WHERE p.start_date IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM welfare_checks wc
+          WHERE wc.placement_id = p.id AND wc.check_type = v.check_type
+        );
+
+      UPDATE welfare_checks wc
+      SET due_date = CASE wc.check_type
+        WHEN 'day_1'   THEN (p.start_date + INTERVAL '1 day')::date
+        WHEN 'week_1'  THEN (p.start_date + INTERVAL '7 days')::date
+        WHEN 'month_1' THEN (p.start_date + INTERVAL '1 month')::date
+        WHEN 'month_3' THEN (p.start_date + INTERVAL '3 months')::date
+        WHEN 'month_6' THEN (p.start_date + INTERVAL '6 months')::date
+      END
+      FROM placements p
+      WHERE wc.placement_id = p.id
+        AND wc.completed_at IS NULL
+        AND p.start_date IS NOT NULL
+        AND wc.due_date IS DISTINCT FROM (
+          CASE wc.check_type
+            WHEN 'day_1'   THEN (p.start_date + INTERVAL '1 day')::date
+            WHEN 'week_1'  THEN (p.start_date + INTERVAL '7 days')::date
+            WHEN 'month_1' THEN (p.start_date + INTERVAL '1 month')::date
+            WHEN 'month_3' THEN (p.start_date + INTERVAL '3 months')::date
+            WHEN 'month_6' THEN (p.start_date + INTERVAL '6 months')::date
+          END
+        );
+    `).catch((err) => {
+      logger.warn("[DB Init] Notice on welfare_checks backfill: " + err.message);
     });
 
   } catch (err) {

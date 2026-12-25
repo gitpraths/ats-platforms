@@ -298,40 +298,48 @@ export default function Dashboard() {
         </Link>
       )}
 
-      {/* ── Hiring Pipeline ───────────────────────────────────────────────── */}
+      {/* ── Monthly Pipeline ──────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
         <div className="mb-5">
-          <h2 className="font-semibold text-slate-900 tracking-tight">Hiring Pipeline</h2>
-          <p className="text-xs text-slate-400 mt-0.5">Current stage distribution</p>
+          <h2 className="font-semibold text-slate-900 tracking-tight">Monthly Pipeline</h2>
+          <p className="text-xs text-slate-400 mt-0.5">Click any stage to view respective records</p>
         </div>
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {pipelineCounts
             .filter(({ stage }) => stage !== "rejected")
-            .map(({ stage, count }, i, arr) => (
-              <div key={stage} className="flex items-center gap-2 flex-1 min-w-[110px]">
-                <div
-                  className={`flex-1 flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium ${
-                    STAGE_CHIP[stage] ?? "bg-slate-50 text-slate-600 border border-slate-200"
-                  }`}
-                >
-                  <span>{stageLabel(stage)}</span>
-                  <span className="text-lg font-bold ml-2">{count}</span>
+            .map(({ stage, count }, i, arr) => {
+              const targetLink =
+                stage === "hired"
+                  ? "/placements"
+                  : `/hiring-board?stage=${encodeURIComponent(stage)}`;
+              return (
+                <div key={stage} className="flex items-center gap-2 flex-1 min-w-[110px]">
+                  <Link
+                    to={targetLink}
+                    className={`flex-1 flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition hover:opacity-90 hover:shadow-sm ${
+                      STAGE_CHIP[stage] ?? "bg-slate-50 text-slate-600 border border-slate-200"
+                    }`}
+                  >
+                    <span>{stageLabel(stage)}</span>
+                    <span className="text-lg font-bold ml-2">{count}</span>
+                  </Link>
+                  {i < arr.length - 1 && (
+                    <ChevronRight size={16} className="text-slate-300 flex-shrink-0" />
+                  )}
                 </div>
-                {i < arr.length - 1 && (
-                  <ChevronRight size={16} className="text-slate-300 flex-shrink-0" />
-                )}
-              </div>
-            ))}
+              );
+            })}
           <div className="flex items-center gap-2">
             <ChevronRight size={16} className="text-slate-300 flex-shrink-0" />
-            <div
-              className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium min-w-[110px] ${STAGE_CHIP["rejected"]}`}
+            <Link
+              to="/placements"
+              className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium min-w-[110px] transition hover:opacity-90 hover:shadow-sm ${STAGE_CHIP["rejected"]}`}
             >
-              <span>Rejected</span>
+              <span>Terminated</span>
               <span className="text-lg font-bold ml-2">
                 {pipelineCounts.find(({ stage }) => stage === "rejected")?.count ?? 0}
               </span>
-            </div>
+            </Link>
           </div>
         </div>
       </div>

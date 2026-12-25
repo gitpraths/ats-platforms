@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
-import { displayEmail, stageLabel, fmtDate, fmtDateTime, validateNotBeforeApplied, validateNotAfterDate, toYYYYMMDD, toTitleCase } from "../lib/utils";
-import { useParams, Link } from "react-router-dom";
+import { displayEmail, stageLabel, fmtDate, fmtDateTime, validateNotBeforeApplied, validateNotAfterDate, toYYYYMMDD, toTitleCase, formatName } from "../lib/utils";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Mail, Phone, MapPin, Edit2, Upload, Download, Trash2, FileText, Eye, ExternalLink, Car, Shield, Users, DollarSign, Building2, Calendar, CheckCircle, XCircle, User, Briefcase, Clock, Pencil, X, ChevronDown } from "lucide-react";
 import { api } from "../lib/api";
@@ -12,6 +12,7 @@ import { useToast } from "../components/ui/use-toast";
 import type { Candidate, ApplicationStage, CandidateDocument, CandidateNote, CandidateWorkStatus, CandidateTraining, TrainingStatus, Training } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { usePermissions } from "../hooks/usePermissions";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 import {
   useCandidateTrainings,
   useCreateEnrolment,
@@ -81,8 +82,20 @@ export default function CandidateDetail() {
   const queryClient = useQueryClient();
   const { toast }   = useToast();
   const { user }    = useAuth();
-  const { hasPermission, isAdmin } = usePermissions();
+  const { hasPermission, isAdmin, isSuperAdmin } = usePermissions();
   const canWrite = isAdmin || hasPermission("candidates:edit");
+  const navigate = useNavigate();
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteCandidateError, setDeleteCandidateError] = useState("");
+
+  const deleteCandidateMutation = useMutation({
+    mutationFn: () => api.delete(`/candidates/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["candidate-pool"] });
+      navigate("/candidates");
+    },
+    onError: (err: any) => setDeleteCandidateError(err?.message || err?.error || "Failed to delete candidate"),
+  });
   const canWriteTraining = isAdmin || hasPermission("training:enroll");
 
   const [activeTab, setActiveTab] = useState<"overview"|"documents"|"training"|"applications"|"notes">("overview");
@@ -393,14 +406,34 @@ export default function CandidateDetail() {
               </div>
             </div>
 
-            {/* Edit */}
-            {canWrite && (
-              <button onClick={startEdit}
-                className="flex items-center gap-2 text-xs font-medium text-white bg-[#e88e2e] hover:bg-[#d07d20] rounded-lg px-3 py-1.5 transition-colors flex-shrink-0">
-                <Edit2 size={12} /> Edit
-              </button>
-            )}
+            {/* Edit & Super Admin Delete */}
+            <div className="flex items-center gap-2 flex-shrink-0">
+              {canWrite && (
+                <button onClick={startEdit}
+                  className="flex items-center gap-2 text-xs font-medium text-white bg-[#e88e2e] hover:bg-[#d07d20] rounded-lg px-3 py-1.5 transition-colors">
+                  <Edit2 size={12} /> Edit
+                </button>
+              )}
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => { setDeleteCandidateError(""); setConfirmDeleteOpen(true); }}
+                  className="flex items-center gap-1.5 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 rounded-lg px-3 py-1.5 transition-colors"
+                >
+                  <Trash2 size={12} /> Delete
+                </button>
+              )}
+            </div>
           </div>
+
+          <DeleteConfirmDialog
+            open={confirmDeleteOpen}
+            itemLabel={`candidate "${formatName(candidate.name)}"`}
+            isPending={deleteCandidateMutation.isPending}
+            error={deleteCandidateError}
+            onCancel={() => { setConfirmDeleteOpen(false); setDeleteCandidateError(""); }}
+            onConfirm={() => deleteCandidateMutation.mutate()}
+          />
 
           {/* Tab Nav */}
           {!editing && (

@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Eye, Edit2, Briefcase, Lock } from "lucide-react";
+import { Plus, Search, Eye, Edit2, Briefcase, Lock, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Employer } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { usePermissions } from "../hooks/usePermissions";
 import Pagination from "../components/Pagination";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 
 export default function Employers() {
   const { user } = useAuth();
-  const { hasPermission } = usePermissions();
+  const { hasPermission, isSuperAdmin } = usePermissions();
   const canView = hasPermission("employers:view");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -18,6 +19,9 @@ export default function Employers() {
   const [search, setSearch] = useState("");
   const [industry, setIndustry] = useState("");
   const [page, setPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; label: string } | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
   const { data, isLoading } = useQuery({
     queryKey: ["employers", search, industry, page],
@@ -41,13 +45,46 @@ export default function Employers() {
   });
 
   const deletePermanent = useMutation({
-    mutationFn: (id: string) => api.delete(`/employers/${id}?permanent=true`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["employers"] }),
-    onError: (err: any) => alert(err?.message || err?.error || "Failed to delete employer"),
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) {
+        await api.delete(`/employers/${id}?permanent=true`);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["employers"] });
+      setSelectedIds(new Set());
+      setDeleteTarget(null);
+      setDeleteError("");
+    },
+    onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete employer"),
   });
 
   const employers = data?.data ?? [];
   const total = data?.meta?.total ?? 0;
+
+  const allSelected = employers.length > 0 && employers.every((e) => selectedIds.has(e.id));
+  function toggleAll() {
+    if (allSelected) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        employers.forEach((e) => next.delete(e.id));
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        employers.forEach((e) => next.add(e.id));
+        return next;
+      });
+    }
+  }
+  function toggleOne(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }
 
   if (!canView) {
     return (
@@ -73,14 +110,31 @@ export default function Employers() {
           <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Employers</h1>
           <p className="text-sm text-slate-500 mt-0.5">Companies that post vacancies</p>
         </div>
-        {hasPermission("employers:create") && (
-          <button
-            onClick={() => navigate("/employers/new")}
-            className="flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg hover:bg-[#d07d20] text-sm font-medium"
-          >
-            <Plus size={15} /> Add Employer
-          </button>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {isSuperAdmin && selectedIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError("");
+                setDeleteTarget({
+                  ids: Array.from(selectedIds),
+                  label: `${selectedIds.size} selected employer${selectedIds.size > 1 ? "s" : ""}`,
+                });
+              }}
+              className="flex items-center gap-1.5 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 text-sm font-medium"
+            >
+              <Trash2 size={14} /> Delete Selected ({selectedIds.size})
+            </button>
+          )}
+          {hasPermission("employers:create") && (
+            <button
+              onClick={() => navigate("/employers/new")}
+              className="flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg hover:bg-[#d07d20] text-sm font-medium"
+            >
+              <Plus size={15} /> Add Employer
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filters */}
@@ -111,6 +165,17 @@ export default function Employers() {
         <table className="w-full text-sm">
           <thead className="bg-slate-50 border-b">
             <tr>
+              {isSuperAdmin && (
+                <th className="px-3 py-3 w-10">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    aria-label="Select all employers"
+                    className="rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                  />
+                </th>
+              )}
               <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider w-[70px] min-w-[70px] whitespace-nowrap">SR #</th>
               <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase whitespace-nowrap">Company</th>
               <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase whitespace-nowrap">Industry</th>
@@ -123,12 +188,23 @@ export default function Employers() {
           </thead>
           <tbody className="divide-y">
             {isLoading ? (
-              <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
+              <tr><td colSpan={isSuperAdmin ? 9 : 8} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
             ) : employers.length === 0 ? (
-              <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">No employers found.</td></tr>
+              <tr><td colSpan={isSuperAdmin ? 9 : 8} className="px-4 py-8 text-center text-slate-400">No employers found.</td></tr>
             ) : (
               employers.map((e, idx) => (
                 <tr key={e.id} className="hover:bg-slate-50">
+                  {isSuperAdmin && (
+                    <td className="px-3 py-3 w-10">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(e.id)}
+                        onChange={() => toggleOne(e.id)}
+                        aria-label={`Select ${e.name}`}
+                        className="rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3 w-[70px] min-w-[70px] whitespace-nowrap">
                     <span className="inline-flex items-center bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-xs font-mono font-semibold text-slate-700 select-none">
                       {(page - 1) * 20 + idx + 1}
@@ -174,7 +250,7 @@ export default function Employers() {
                           Activate
                         </button>
                       )}
-                      {hasPermission("employers:delete") && e.is_active && (
+                      {isSuperAdmin && e.is_active && (
                         <button
                           onClick={() => {
                             if (confirm(`Deactivate "${e.name}"?`)) deactivate.mutate(e.id);
@@ -184,16 +260,15 @@ export default function Employers() {
                           Deactivate
                         </button>
                       )}
-                      {hasPermission("employers:delete") && (
+                      {isSuperAdmin && (
                         <button
                           onClick={() => {
-                            if (confirm(`Permanently delete employer "${e.name}"? This cannot be undone.`)) {
-                              deletePermanent.mutate(e.id);
-                            }
+                            setDeleteError("");
+                            setDeleteTarget({ ids: [e.id], label: `employer "${e.name}"` });
                           }}
-                          className="inline-flex items-center text-xs text-red-600 border border-red-200 rounded px-2 py-1 hover:bg-red-50 whitespace-nowrap"
+                          className="inline-flex items-center gap-1 text-xs text-red-600 border border-red-200 rounded px-2 py-1 hover:bg-red-50 whitespace-nowrap"
                         >
-                          Delete
+                          <Trash2 size={12} /> Delete
                         </button>
                       )}
                     </div>
@@ -207,6 +282,15 @@ export default function Employers() {
 
       <Pagination page={page} totalPages={Math.ceil((total || 1) / 20)}
         total={total} perPage={20} onChange={setPage} label="employers" />
+
+      <DeleteConfirmDialog
+        open={!!deleteTarget}
+        itemLabel={deleteTarget?.label ?? ""}
+        isPending={deletePermanent.isPending}
+        error={deleteError}
+        onCancel={() => { setDeleteTarget(null); setDeleteError(""); }}
+        onConfirm={() => { if (deleteTarget) deletePermanent.mutate(deleteTarget.ids); }}
+      />
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { pool } from "../config/db.js";
-import { requireAuth, requireRole, requirePermission } from "../middleware/auth.js";
+import { requireAuth, requireRole, requirePermission, requireSuperAdmin } from "../middleware/auth.js";
 import { sendPlacementConfirmation, sendWelfareCheckEmail } from "../services/email.js";
 
 export const placementsRouter = Router();
@@ -142,7 +142,8 @@ placementsRouter.get("/:id", requirePermission("placements:view"), async (req, r
   try {
     const { rows } = await pool.query(
       `SELECT p.*,
-              c.name AS candidate_name, c.sr_no AS candidate_sr_no, c.work_status AS candidate_work_status, c.provider_id,
+              c.name AS candidate_name, c.sr_no AS candidate_sr_no, c.work_status AS candidate_work_status,
+              c.wage_subsidy, c.wage_subsidy_amount, c.provider_id,
               j.title AS job_title, j.job_type,
               e.name AS employer_name, e.contact_email AS employer_email, e.contact_name AS employer_contact,
               pr.name AS provider_name
@@ -421,7 +422,7 @@ placementsRouter.patch("/:id", requirePermission("placements:create"), async (re
 });
 
 // ── DELETE /api/placements/:id ───────────────────────────
-placementsRouter.delete("/:id", requireRole("admin"), async (req, res, next) => {
+placementsRouter.delete("/:id", requireSuperAdmin, async (req, res, next) => {
   const client = await pool.connect();
   try {
     const { rows } = await client.query("SELECT * FROM placements WHERE id = $1", [req.params.id]);

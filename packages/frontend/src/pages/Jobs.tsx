@@ -1,15 +1,16 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
   Plus, Building2, MapPin, Briefcase, ChevronRight, Users,
-  ChevronLeft, ChevronsLeft, ChevronsRight, Send, CheckSquare, Square, Lock
+  ChevronLeft, ChevronsLeft, ChevronsRight, Send, CheckSquare, Square, Lock, Trash2
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Job } from "../types";
 import CreateJobDialog from "../components/CreateJobDialog";
 import BroadcastMultiModal from "../components/BroadcastMultiModal";
 import { usePermissions } from "../hooks/usePermissions";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 
 const PER_PAGE = 10;
 
@@ -134,12 +135,30 @@ function Pagination({
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function Jobs() {
-  const { hasPermission } = usePermissions();
+  const { hasPermission, isSuperAdmin } = usePermissions();
+  const queryClient = useQueryClient();
   const canView = hasPermission("jobs:view");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [selectedJobIds, setSelectedJobIds] = useState<Set<string>>(new Set());
   const [multiBroadcastOpen, setMultiBroadcastOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; label: string } | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+
+  const deleteJobs = useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) {
+        await api.delete(`/jobs/${id}`);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      setSelectedJobIds(new Set());
+      setDeleteTarget(null);
+      setDeleteError("");
+    },
+    onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete vacancy"),
+  });
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["jobs", page],
@@ -247,6 +266,21 @@ export default function Jobs() {
             <Send size={15} className="text-[#e88e2e]" />
             Broadcast to Providers {selectedJobIds.size > 0 ? `(${selectedJobIds.size})` : ""}
           </button>
+          {isSuperAdmin && selectedJobIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError("");
+                setDeleteTarget({
+                  ids: Array.from(selectedJobIds),
+                  label: `${selectedJobIds.size} selected vacanc${selectedJobIds.size > 1 ? "ies" : "y"}`,
+                });
+              }}
+              className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              <Trash2 size={14} /> Delete Selected ({selectedJobIds.size})
+            </button>
+          )}
           {hasPermission("jobs:create") && (
             <button onClick={() => setDialogOpen(true)}
               className="flex items-center gap-2 bg-[#e88e2e] hover:bg-[#d07d20] text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
@@ -399,6 +433,21 @@ export default function Jobs() {
                       </div>
                     )}
                   </Link>
+                  {isSuperAdmin && (
+                    <div className="flex items-start p-3 pl-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteError("");
+                          setDeleteTarget({ ids: [job.id], label: `vacancy "${job.title}"` });
+                        }}
+                        title="Delete vacancy (Super Admin)"
+                        className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -422,6 +471,15 @@ export default function Jobs() {
           }}
         />
       )}
+
+      <DeleteConfirmDialog
+        open={!!deleteTarget}
+        itemLabel={deleteTarget?.label ?? ""}
+        isPending={deleteJobs.isPending}
+        error={deleteError}
+        onCancel={() => { setDeleteTarget(null); setDeleteError(""); }}
+        onConfirm={() => { if (deleteTarget) deleteJobs.mutate(deleteTarget.ids); }}
+      />
       </div>
     </div>
   );
