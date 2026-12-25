@@ -4,11 +4,11 @@ function getResendApiKey() {
   return (process.env.RESEND_API_KEY || "").trim();
 }
 
-async function sendViaResend({ to, subject, html, text }) {
+async function sendViaResend({ to, subject, html, text, from: customFrom, replyTo: customReplyTo }) {
   const apiKey = getResendApiKey();
-  const defaultFrom = "WorkVision Australia <connect@workvision.com.au>";
-  const from = process.env.EMAIL_FROM || defaultFrom;
-  const replyTo = process.env.EMAIL_REPLY_TO || "connect@workvision.com.au";
+  const defaultFrom = "WorkVision Australia <noreply@workvision.com.au>";
+  const from = customFrom || process.env.EMAIL_FROM || defaultFrom;
+  const replyTo = customReplyTo || process.env.EMAIL_REPLY_TO || "noreply@workvision.com.au";
   const toList = Array.isArray(to) ? to : [to];
 
   console.log(`[Email DEBUG] sendViaResend invoked: to=${JSON.stringify(toList)}, subject="${subject}"`);
@@ -68,10 +68,156 @@ export async function testEmailConnection() {
   return true;
 }
 
-export async function sendEmail({ to, subject, html, text }) {
-  const info = await sendViaResend({ to, subject, html, text });
+export async function sendEmail({ to, subject, html, text, from, replyTo }) {
+  const info = await sendViaResend({ to, subject, html, text, from, replyTo });
   logger.info(`[Email] Sent successfully via Resend HTTPS: to=${Array.isArray(to) ? to.join(",") : to} subject="${subject}" messageId=${info.messageId}`);
   return info;
+}
+
+function escapeHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function buildBrandedShell({ badge, bodyHtml, footerNote }) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:32px 0;">
+    <tr><td align="center">
+      <table width="600" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
+        <tr>
+          <td style="background:#ffffff;padding:22px 32px;border-bottom:2px solid #f1f5f9;">
+            <table width="100%" cellpadding="0" cellspacing="0">
+              <tr>
+                <td valign="middle">
+                  <img src="https://crm.workvision.com.au/WV-Logo-v2@2x.png" alt="WorkVision Australia" width="170" style="display:block;max-width:170px;height:auto;border:0;" />
+                </td>
+                <td align="right" valign="middle">
+                  <span style="display:inline-block;background:#f8fafc;color:#0f172a;font-size:11px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;padding:6px 12px;border-radius:20px;border:1px solid #e2e8f0;">
+                    ${escapeHtml(badge)}
+                  </span>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:28px 32px;font-size:14px;color:#334155;line-height:1.65;">
+            ${bodyHtml}
+          </td>
+        </tr>
+        <tr>
+          <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 32px;text-align:center;">
+            <p style="margin:0 0 4px;font-size:12px;color:#64748b;">${escapeHtml(footerNote || "WorkVision Australia Recruitment & Training")}</p>
+            <p style="margin:0;font-size:11px;color:#94a3b8;">This is an automated no-reply message from noreply@workvision.com.au</p>
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+}
+
+// ── Employer Welcome Letter ───────────────────────────────────────────────────
+export async function sendEmployerWelcomeLetter({ employer, toEmail, subject, body, staffName, staffSignature }) {
+  const finalSubject = (subject && subject.trim()) || `Welcome to WorkVision Australia — ${employer.name}`;
+  const sigBlock = (staffSignature && staffSignature.trim())
+    ? staffSignature.trim()
+    : `Kind regards,\n${staffName || "WorkVision Recruitment Team"}\nWorkVision Australia\nwww.workvision.com.au`;
+
+  const bodyHtml = `
+    <div style="white-space:pre-wrap;color:#1e293b;">${escapeHtml(body.trim()).replace(/\n/g, "<br>")}</div>
+    <div style="margin-top:24px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:13px;color:#475569;white-space:pre-wrap;">${escapeHtml(sigBlock).replace(/\n/g, "<br>")}</div>
+  `;
+  const html = buildBrandedShell({
+    badge: "Employer Welcome",
+    bodyHtml,
+    footerNote: `Sent on behalf of ${staffName || "WorkVision Australia"} · WorkVision Australia`,
+  });
+  const text = `${body.trim()}\n\n--\n${sigBlock}`;
+
+  return sendEmail({
+    to: toEmail.trim(),
+    subject: finalSubject,
+    html,
+    text,
+    from: "WorkVision Australia <noreply@workvision.com.au>",
+    replyTo: "noreply@workvision.com.au",
+  });
+}
+
+// ── Training Reminder Email ───────────────────────────────────────────────────
+export async function sendTrainingReminderEmail({ candidate, training, toEmail, subject, body, staffName, staffSignature }) {
+  const finalSubject = (subject && subject.trim()) || `Training Enrolment Reminder — ${training?.name || "WorkVision Training Program"}`;
+  const sigBlock = (staffSignature && staffSignature.trim())
+    ? staffSignature.trim()
+    : `Kind regards,\n${staffName || "WorkVision Training Team"}\nWorkVision Australia`;
+
+  const bodyHtml = `
+    <div style="white-space:pre-wrap;color:#1e293b;">${escapeHtml(body.trim()).replace(/\n/g, "<br>")}</div>
+    <div style="margin-top:24px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:13px;color:#475569;white-space:pre-wrap;">${escapeHtml(sigBlock).replace(/\n/g, "<br>")}</div>
+  `;
+  const html = buildBrandedShell({
+    badge: "Training Reminder",
+    bodyHtml,
+    footerNote: `WorkVision Australia Training Program · Candidate: ${candidate?.name || ""}`,
+  });
+  const text = `${body.trim()}\n\n--\n${sigBlock}`;
+
+  return sendEmail({
+    to: toEmail.trim(),
+    subject: finalSubject,
+    html,
+    text,
+    from: "WorkVision Australia <noreply@workvision.com.au>",
+    replyTo: "noreply@workvision.com.au",
+  });
+}
+
+// ── Staff Password Change Security Alert ──────────────────────────────────────
+export async function sendPasswordChangedEmail({ user, changedByName, isSelfChange }) {
+  if (!user?.email) return null;
+  const when = new Date().toLocaleString("en-AU", {
+    timeZone: "Australia/Melbourne",
+    day: "2-digit", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit",
+  });
+  const subject = "Security Alert: Your WorkVision CRM Password Was Changed";
+  const detailLine = isSelfChange
+    ? `Your WorkVision CRM password was changed on ${when} (AEST/AEDT).`
+    : `Your WorkVision CRM password was reset by ${changedByName || "an Administrator"} on ${when} (AEST/AEDT).`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px;font-size:15px;font-weight:600;color:#0f172a;">Hi ${escapeHtml(user.name || "Team Member")},</p>
+    <p style="margin:0 0 14px;">${escapeHtml(detailLine)}</p>
+    <div style="background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #ef4444;border-radius:8px;padding:12px 16px;margin-bottom:14px;">
+      <p style="margin:0;font-size:13px;color:#991b1b;">
+        <strong>Didn't request this change?</strong> Please contact Kavil or Dhaval (Super Admin) immediately so your account can be secured.
+      </p>
+    </div>
+    <p style="margin:0;font-size:13px;color:#64748b;">WorkVision Australia CRM Security</p>
+  `;
+  const html = buildBrandedShell({
+    badge: "Security Alert",
+    bodyHtml,
+    footerNote: "WorkVision Australia CRM · Account Security Notification",
+  });
+  const text = `Hi ${user.name || "Team Member"},\n\n${detailLine}\n\nIf you did not request this change, please contact your Super Admin immediately.\n\nWorkVision Australia CRM Security`;
+
+  return sendEmail({
+    to: user.email,
+    subject,
+    html,
+    text,
+    from: "WorkVision Australia <noreply@workvision.com.au>",
+    replyTo: "noreply@workvision.com.au",
+  });
 }
 
 export async function sendPlacementConfirmation({ placement, employer, candidate, job }) {

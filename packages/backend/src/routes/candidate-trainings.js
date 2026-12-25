@@ -11,6 +11,7 @@ import {
   bulkEnrol,
 } from "../services/candidateTrainings.js";
 import { pool } from "../config/db.js";
+import { sendTrainingReminderEmail } from "../services/email.js";
 
 function validateDates(start_date, end_date) {
   if (start_date && end_date && new Date(end_date) < new Date(start_date)) {
@@ -140,6 +141,64 @@ candidateTrainingsRouter.patch(
       if (!row) return res.status(404).json({ success: false, error: "Enrolment not found" });
       await logActivity(row.id, "updated", req.user.id, { status: row.status });
       res.json({ success: true, data: row });
+    } catch (err) { next(err); }
+  }
+);
+
+// ── POST /api/candidate-trainings/:id/remind ──────────────
+candidateTrainingsRouter.post(
+  "/:id/remind",
+  requirePermission("training:enroll"),
+  async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT ct.*, c.name AS candidate_name, c.email AS candidate_email,
+                t.name AS training_name, t.code AS training_code
+         FROM candidate_trainings ct
+         JOIN candidates c ON c.id = ct.candidate_id
+         JOIN trainings  t ON t.id = ct.training_id
+         WHERE ct.id = $1`,
+        [req.params.id]
+      );
+      if (!rows[0]) return res.status(404).json({ success: false, error: "Enrolment not found" });
+      const enr = rows[0];
+
+      const { rows: staffRows } = await pool.query(
+        "SELECT name, email_signature FROM users WHERE id = $1",
+        [req.user.id]
+      );
+      const staff = staffRows[0] || { name: "WorkVision Training Team", email_signature: null };
+
+      const toEmail = (req.body.to_email || enr.candidate_email || "").trim();
+      if (!toEmail || !toEmail.includes("@")) {
+        return res.status(400).json({ success: false, error: "Candidate does not have a valid email address" });
+      }
+
+      const subject = (req.body.subject || `Reminder: Complete Your Training Enrolment — ${enr.training_name}`).trim();
+      const defaultBody = `Hi ${enr.candidate_name},\n\nThis is a friendly reminder regarding your enrolment in ${enr.training_name}${enr.training_code ? ` (${enr.training_code})` : ""}.\n\nOur records show your enrolment is currently ${enr.status.replace("_", " ")}. Please complete any remaining steps or contact our team if you need any assistance getting started.\n\nWe are here to support you every step of the way!`;
+      const body = (req.body.body || defaultBody).trim();
+
+      if (req.body.dry_run) {
+        return res.json({
+          success: true,
+          data: { dry_run: true, to_email: toEmail, subject, body, staff_signature: staff.email_signature || "" },
+        });
+      }
+
+      const result = await sendTrainingReminderEmail({
+        candidate: { name: enr.candidate_name, email: toEmail },
+        training: { name: enr.training_name, code: enr.training_code },
+        enrolment: enr,
+        toEmail,
+        subject,
+        body,
+        staffName: staff.name,
+        staffSignature: staff.email_signature,
+      });
+
+      await logActivity(enr.id, "reminder_sent", req.user.id, { to_email: toEmail, subject });
+
+      res.json({ success: true, data: { sent: true, to_email: toEmail, messageId: result?.messageId } });
     } catch (err) { next(err); }
   }
 );

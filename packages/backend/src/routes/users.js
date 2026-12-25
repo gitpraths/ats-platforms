@@ -7,6 +7,7 @@ import bcrypt from "bcrypt";
 import { pool } from "../config/db.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { hashPassword } from "../services/auth.js";
+import { sendPasswordChangedEmail } from "../services/email.js";
 
 // ── Avatar setup ──────────────────────────────────────────────────────────────
 const UPLOAD_DIR  = process.env.UPLOAD_DIR || "uploads";
@@ -52,7 +53,7 @@ usersRouter.use(requireAuth);
 usersRouter.get("/me", async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      "SELECT id, name, email, role, permissions, avatar_url, created_at FROM users WHERE id = $1",
+      "SELECT id, name, email, role, permissions, avatar_url, email_signature, created_at, updated_at FROM users WHERE id = $1",
       [req.user.id]
     );
     if (!rows[0]) return res.status(404).json({ success: false, error: "User not found" });
@@ -63,12 +64,17 @@ usersRouter.get("/me", async (req, res, next) => {
 // ── PUT /api/users/me ─────────────────────────────────────────────────────────
 usersRouter.put("/me", async (req, res, next) => {
   try {
-    const { name } = req.body;
+    const { name, email_signature } = req.body;
     if (!name) return res.status(400).json({ success: false, error: "name is required" });
 
     const { rows } = await pool.query(
-      "UPDATE users SET name=$1, updated_at=NOW() WHERE id=$2 RETURNING id, name, email, role, avatar_url",
-      [name, req.user.id]
+      `UPDATE users
+       SET name = $1,
+           email_signature = CASE WHEN $2::boolean THEN $3 ELSE email_signature END,
+           updated_at = NOW()
+       WHERE id = $4
+       RETURNING id, name, email, role, avatar_url, email_signature, updated_at`,
+      [name, email_signature !== undefined, email_signature ?? null, req.user.id]
     );
     res.json({ success: true, data: rows[0] });
   } catch (err) { next(err); }
@@ -85,7 +91,7 @@ usersRouter.put("/me/password", async (req, res, next) => {
       return res.status(400).json({ success: false, error: "New password must be at least 8 characters" });
     }
 
-    const { rows } = await pool.query("SELECT password_hash FROM users WHERE id = $1", [req.user.id]);
+    const { rows } = await pool.query("SELECT id, name, email, password_hash FROM users WHERE id = $1", [req.user.id]);
     if (!rows[0]) return res.status(404).json({ success: false, error: "User not found" });
 
     const valid = await bcrypt.compare(currentPassword, rows[0].password_hash);
@@ -95,6 +101,11 @@ usersRouter.put("/me/password", async (req, res, next) => {
 
     const newHash = await hashPassword(newPassword);
     await pool.query("UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2", [newHash, req.user.id]);
+
+    // Send security notification email asynchronously (non-blocking)
+    sendPasswordChangedEmail({ user: rows[0], changedByName: rows[0].name, isSelfChange: true }).catch((e) => {
+      console.warn("[Email] Password self-change alert skipped/failed:", e.message);
+    });
 
     res.json({ success: true, message: "Password changed successfully" });
   } catch (err) { next(err); }
@@ -231,11 +242,21 @@ usersRouter.put("/:id/password", requireRole("admin"), async (req, res, next) =>
       return res.status(400).json({ success: false, error: "Password must be at least 8 characters" });
     }
 
-    const { rows } = await pool.query("SELECT id FROM users WHERE id = $1", [req.params.id]);
+    const { rows } = await pool.query("SELECT id, name, email FROM users WHERE id = $1", [req.params.id]);
     if (!rows[0]) return res.status(404).json({ success: false, error: "User not found" });
 
     const password_hash = await hashPassword(password);
     await pool.query("UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2", [password_hash, req.params.id]);
+
+    // Notify staff member by email that their password was reset
+    const { rows: actorRows } = await pool.query("SELECT name FROM users WHERE id = $1", [req.user.id]);
+    sendPasswordChangedEmail({
+      user: rows[0],
+      changedByName: actorRows[0]?.name || "Administrator",
+      isSelfChange: req.params.id === req.user.id,
+    }).catch((e) => {
+      console.warn("[Email] Admin password reset alert skipped/failed:", e.message);
+    });
 
     res.json({ success: true, message: "Password updated successfully" });
   } catch (err) { next(err); }

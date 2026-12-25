@@ -2,6 +2,7 @@ import { Router } from "express";
 import { pool } from "../config/db.js";
 import { requireAuth, requireAnyPermission } from "../middleware/auth.js";
 import { ensureWelfareChecksForPlacement } from "../services/welfareChecks.js";
+import { createNotification } from "../services/notifications.js";
 
 export const applicationsRouter = Router();
 applicationsRouter.use(requireAuth);
@@ -135,6 +136,29 @@ applicationsRouter.post(
         `UPDATE candidates SET work_status = 'placed', updated_at = NOW(), updated_by = $2 WHERE id = $1`,
         [appData.candidate_id, req.user?.id || null]
       );
+    }
+
+    // Notify candidate's assigned staff when candidate is added to a vacancy by another staff member
+    if (rows[0]) {
+      Promise.all([
+        pool.query("SELECT name, COALESCE(staff_id, created_by) AS owner_id FROM candidates WHERE id = $1", [rows[0].candidate_id]),
+        pool.query("SELECT title FROM jobs WHERE id = $1", [rows[0].job_id]),
+      ])
+        .then(([cRes, jRes]) => {
+          const c = cRes.rows[0];
+          const j = jRes.rows[0];
+          if (c?.owner_id && c.owner_id !== req.user?.id) {
+            createNotification({
+              recipientUserId: c.owner_id,
+              actorUserId: req.user?.id || null,
+              type: "application_added",
+              title: `${c.name} added to vacancy`,
+              message: `${req.user?.name || "A team member"} added ${c.name} to "${j?.title || "a vacancy"}".`,
+              link: `/candidates/${rows[0].candidate_id}`,
+            });
+          }
+        })
+        .catch(() => {});
     }
 
     res.status(201).json({ success: true, data: rows[0] });

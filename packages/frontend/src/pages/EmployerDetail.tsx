@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Edit2, ExternalLink, Briefcase, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Edit2, ExternalLink, Briefcase, Plus, Trash2, Mail } from "lucide-react";
 import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
+import EmployerWelcomeLetterModal from "../components/EmployerWelcomeLetterModal";
 import { api } from "../lib/api";
 import { fmtDate, formatName } from "../lib/utils";
 import type { Employer, Job } from "../types";
@@ -34,6 +35,7 @@ export default function EmployerDetail() {
   const canEdit = hasPermission("employers:edit");
   const canDelete = isSuperAdmin;
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [welcomeModalOpen, setWelcomeModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
   const deactivate = useMutation({
@@ -100,7 +102,13 @@ export default function EmployerDetail() {
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {canEdit && (
+            <button onClick={() => setWelcomeModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800">
+              <Mail size={14} className="text-[#e88e2e]" /> Send Welcome Letter
+            </button>
+          )}
           {hasPermission("jobs:create") && (
             <button onClick={() => setJobDialogOpen(true)}
               className="flex items-center gap-1.5 px-3 py-2 bg-[#e88e2e] text-white rounded-lg text-sm font-medium hover:bg-[#d07d20]">
@@ -154,6 +162,11 @@ export default function EmployerDetail() {
         error={deleteError}
         onCancel={() => { setConfirmDeleteOpen(false); setDeleteError(""); }}
         onConfirm={() => deletePermanent.mutate()}
+      />
+      <EmployerWelcomeLetterModal
+        employer={employer}
+        open={welcomeModalOpen}
+        onClose={() => setWelcomeModalOpen(false)}
       />
 
       {/* Stats */}
