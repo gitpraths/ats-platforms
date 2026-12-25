@@ -250,7 +250,7 @@ usersRouter.get("/:id/permissions", requireRole("admin"), async (req, res, next)
     );
     if (!rows[0]) return res.status(404).json({ success: false, error: "User not found" });
 
-    const { PERMISSIONS_CATALOG, ROLE_DEFAULTS, ALL_PERMISSION_IDS } = await import("../config/permissions.js");
+    const { PERMISSIONS_CATALOG, ROLE_DEFAULTS, ALL_PERMISSION_IDS, SUPER_ADMIN_ONLY_PERMISSIONS } = await import("../config/permissions.js");
     res.json({
       success: true,
       data: {
@@ -258,6 +258,7 @@ usersRouter.get("/:id/permissions", requireRole("admin"), async (req, res, next)
         catalog: PERMISSIONS_CATALOG,
         role_defaults: ROLE_DEFAULTS,
         all_permissions: ALL_PERMISSION_IDS,
+        super_admin_only_permissions: SUPER_ADMIN_ONLY_PERMISSIONS,
       },
     });
   } catch (err) { next(err); }
@@ -271,9 +272,7 @@ usersRouter.put("/:id/permissions", requireRole("admin"), async (req, res, next)
       return res.status(400).json({ success: false, error: "permissions must be an array of strings" });
     }
 
-    const { ALL_PERMISSION_IDS, SUPER_ADMIN_EMAILS } = await import("../config/permissions.js");
-    // Sanitize: keep only permissions that exist in catalog
-    const sanitized = permissions.filter((p) => ALL_PERMISSION_IDS.includes(p));
+    const { ALL_PERMISSION_IDS, SUPER_ADMIN_EMAILS, SUPER_ADMIN_ONLY_PERMISSIONS } = await import("../config/permissions.js");
 
     const target = await pool.query("SELECT id, email, role FROM users WHERE id = $1", [req.params.id]);
     if (!target.rows[0]) return res.status(404).json({ success: false, error: "User not found" });
@@ -285,9 +284,28 @@ usersRouter.put("/:id/permissions", requireRole("admin"), async (req, res, next)
       return res.status(403).json({ success: false, error: "Only Super Admins can modify Super Admin permissions" });
     }
 
+    // Sanitize: keep only permissions in catalog; strip Super Admin delete permissions for non-Super Admin targets
+    const sanitized = permissions.filter((p) => {
+      if (!ALL_PERMISSION_IDS.includes(p)) return false;
+      if (!isTargetSuperAdmin && SUPER_ADMIN_ONLY_PERMISSIONS.includes(p)) return false;
+      return true;
+    });
+
+    // Optional role sync when applying a Role Preset from the modal
+    const { role } = req.body;
+    let nextRole = target.rows[0].role;
+    if (role && ALLOWED_ROLES.includes(role)) {
+      if (role === "super_admin" && req.user.role !== "super_admin") {
+        return res.status(403).json({ success: false, error: "Only Super Admins can assign the Super Admin role" });
+      }
+      if (!isTargetSuperAdmin) {
+        nextRole = role;
+      }
+    }
+
     const { rows } = await pool.query(
-      "UPDATE users SET permissions = $1, updated_at = NOW() WHERE id = $2 RETURNING id, name, email, role, permissions",
-      [JSON.stringify(sanitized), req.params.id]
+      "UPDATE users SET role = $1, permissions = $2, updated_at = NOW() WHERE id = $3 RETURNING id, name, email, role, permissions",
+      [nextRole, JSON.stringify(sanitized), req.params.id]
     );
     res.json({ success: true, data: rows[0] });
   } catch (err) { next(err); }

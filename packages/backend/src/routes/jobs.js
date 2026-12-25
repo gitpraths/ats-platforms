@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { pool } from "../config/db.js";
-import { requireAuth, requireRole, requirePermission } from "../middleware/auth.js";
+import { requireAuth, requireRole, requirePermission, requireSuperAdmin } from "../middleware/auth.js";
 import { validateJobStatusTransition, toTitleCase } from "../utils/index.js";
 import { sendVacancyBroadcast, sendMultiVacancyBroadcast, sendEmail } from "../services/email.js";
 
@@ -356,7 +356,7 @@ jobsRouter.get("/:id/activity", async (req, res, next) => {
 });
 
 // ── DELETE /api/jobs/:id ──────────────────────────────────────────────────────
-jobsRouter.delete("/:id", requirePermission("jobs:delete"), async (req, res, next) => {
+jobsRouter.delete("/:id", requireSuperAdmin, async (req, res, next) => {
   try {
     const { rows: jobRows } = await pool.query("SELECT created_by FROM jobs WHERE id = $1", [req.params.id]);
     if (!jobRows[0]) return res.status(404).json({ success: false, error: "Job not found" });

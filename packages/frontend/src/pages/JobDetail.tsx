@@ -11,6 +11,7 @@ import { fmtDate, fmtDateTime, formatName } from "../lib/utils";
 import { api } from "../lib/api";
 import { useAuth } from "../contexts/AuthContext";
 import { usePermissions } from "../hooks/usePermissions";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 import type { Job, Application, ApplicationStage } from "../types";
 import AssignTalentDialog from "../components/AssignTalentDialog";
 import BroadcastToProvidersModal from "../components/BroadcastToProvidersModal";
@@ -83,7 +84,9 @@ export default function JobDetail() {
   const navigate    = useNavigate();
   const queryClient = useQueryClient();
   const { user }    = useAuth();
-  const { hasPermission, isAdmin } = usePermissions();
+  const { hasPermission, isAdmin, isSuperAdmin } = usePermissions();
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const [assignOpen,     setAssignOpen]     = useState(false);
   const [broadcastOpen,  setBroadcastOpen]  = useState(false);
@@ -260,9 +263,9 @@ export default function JobDetail() {
               >
                 <Edit2 size={15} /> Edit
               </button>
-              {(isAdmin || hasPermission("jobs:delete")) && (
+              {isSuperAdmin && (
                 <button
-                  onClick={() => { if (confirm("Permanently delete this vacancy?")) deleteJob.mutate(); }}
+                  onClick={() => { setDeleteError(""); setConfirmDeleteOpen(true); }}
                   className="flex items-center gap-2 px-4 py-2 border border-red-200 text-red-600 rounded-lg text-sm font-medium hover:bg-red-50 transition-colors"
                 >
                   <Trash2 size={15} /> Delete
@@ -271,6 +274,15 @@ export default function JobDetail() {
             </div>
           )}
         </div>
+
+        <DeleteConfirmDialog
+          open={confirmDeleteOpen}
+          itemLabel={`vacancy "${job.title}"`}
+          isPending={deleteJob.isPending}
+          error={deleteError}
+          onCancel={() => { setConfirmDeleteOpen(false); setDeleteError(""); }}
+          onConfirm={() => deleteJob.mutate()}
+        />
 
         {/* Compliance tags */}
         {hasCompliance && (

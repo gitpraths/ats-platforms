@@ -97,7 +97,6 @@ export function useCandidateTrainingsList(filters: EnrolmentListFilters) {
     queryFn:  () => api.list<CandidateTraining & { candidate_name: string }>(
       `/candidate-trainings${buildListQuery(filters)}`
     ),
-    placeholderData: (prev) => prev, // smooth pagination
   });
 }
 

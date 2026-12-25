@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { pool } from "../config/db.js";
-import { requireAuth, requireRole, requirePermission } from "../middleware/auth.js";
+import { requireAuth, requireRole, requirePermission, requireSuperAdmin } from "../middleware/auth.js";
 import { toTitleCase } from "../utils/index.js";
 
 export const employersRouter = Router();
@@ -171,7 +171,7 @@ employersRouter.post("/:id/activate", requirePermission("employers:edit"), async
 });
 
 // ── DELETE /api/employers/:id (soft deactivate or permanent delete) ──
-employersRouter.delete("/:id", requirePermission("employers:delete"), async (req, res, next) => {
+employersRouter.delete("/:id", requireSuperAdmin, async (req, res, next) => {
   try {
     const isPermanent = req.query.permanent === "true" || req.query.permanent === "1";
 

@@ -2,7 +2,8 @@ import { Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback, us
 import { createPortal } from "react-dom";
 import { displayEmail, fmtDate, validateNotBeforeApplied, toYYYYMMDD, formatName } from "../lib/utils";
 import { useNavigate } from "react-router-dom";
-import { List, Grid, Calendar, X, Pencil, Info, FilterX, Lock, User, Users, Briefcase } from "lucide-react";
+import { List, Grid, Calendar, X, Pencil, Info, FilterX, Lock, User, Users, Briefcase, Trash2 } from "lucide-react";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from "date-fns";
 import { useCandidatePool } from "../hooks/useCandidatePool";
@@ -480,9 +481,27 @@ export default function Candidates() {
     Boolean(selectedIntention) ||
     dateFilter !== "all";
 
-  const { hasPermission } = usePermissions();
+  const { hasPermission, isSuperAdmin } = usePermissions();
   const canCreate = hasPermission("candidates:create");
   const canView   = hasPermission("candidates:view");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; label: string } | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+
+  const deleteCandidates = useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) {
+        await api.delete(`/candidates/${id}`);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["candidate-pool"] });
+      setSelectedIds(new Set());
+      setDeleteTarget(null);
+      setDeleteError("");
+    },
+    onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete candidate"),
+  });
 
   const { data: users = [] } = useQuery<UserRecord[]>({
     queryKey: ["users-staff"],
@@ -600,6 +619,21 @@ export default function Candidates() {
               <Grid size={15} />
             </button>
           </div>
+          {isSuperAdmin && selectedIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError("");
+                setDeleteTarget({
+                  ids: Array.from(selectedIds),
+                  label: `${selectedIds.size} selected candidate${selectedIds.size > 1 ? "s" : ""}`,
+                });
+              }}
+              className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-xl text-sm font-medium transition"
+            >
+              <Trash2 size={14} /> Delete Selected ({selectedIds.size})
+            </button>
+          )}
           {canCreate && (
             <button onClick={() => navigate("/candidates/new")}
               className="bg-[#e88e2e] hover:bg-[#d07d20] text-white px-4 py-2 rounded-xl text-sm font-medium transition">
@@ -748,10 +782,28 @@ export default function Candidates() {
               <thead className="bg-slate-50 sticky top-0 z-20 shadow-sm border-b border-slate-200">
               {/* Row 1: Column labels */}
               <tr className="bg-slate-50">
-                <th className="sticky left-0 top-0 z-30 bg-slate-50 text-left px-3 py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap w-[90px] min-w-[90px] max-w-[90px]">
-                  SR #
+                <th className="sticky left-0 top-0 z-30 bg-slate-50 text-left px-3 py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap w-[106px] min-w-[106px] max-w-[106px]">
+                  <div className="flex items-center gap-2">
+                    {isSuperAdmin && (
+                      <input
+                        type="checkbox"
+                        checked={rows.length > 0 && rows.every((r) => selectedIds.has(r.id))}
+                        onChange={() => {
+                          const allChecked = rows.length > 0 && rows.every((r) => selectedIds.has(r.id));
+                          setSelectedIds((prev) => {
+                            const next = new Set(prev);
+                            rows.forEach((r) => (allChecked ? next.delete(r.id) : next.add(r.id)));
+                            return next;
+                          });
+                        }}
+                        aria-label="Select all candidates on page"
+                        className="rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                      />
+                    )}
+                    <span>SR #</span>
+                  </div>
                 </th>
-                <th className="sticky left-[90px] top-0 z-30 bg-slate-50 text-left px-3 py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap min-w-[240px] border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)]">
+                <th className="sticky left-[106px] top-0 z-30 bg-slate-50 text-left px-3 py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap min-w-[240px] border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)]">
                   Candidate
                 </th>
                 {["Email","Mobile","Provider","Industry","Referral Date","Training Date","Interview Date","ETS Date","Placement Date","Comments",""].map((h) => (
@@ -761,9 +813,9 @@ export default function Candidates() {
               {/* Row 2: Per-column search inputs */}
               <tr className="border-t border-slate-100 bg-slate-50">
                 {/* SR # — no search */}
-                <th className="sticky left-0 z-30 bg-slate-50 px-3 pb-2 pt-1 w-[90px] min-w-[90px] max-w-[90px]" />
+                <th className="sticky left-0 z-30 bg-slate-50 px-3 pb-2 pt-1 w-[106px] min-w-[106px] max-w-[106px]" />
                 {/* Candidate */}
-                <th className="sticky left-[90px] z-30 bg-slate-50 px-3 pb-2 pt-1 min-w-[240px] border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)]">
+                <th className="sticky left-[106px] z-30 bg-slate-50 px-3 pb-2 pt-1 min-w-[240px] border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)]">
                   <ColInput value={colFilters.name}     onChange={(v) => setCol("name", v)}     placeholder="Name…" />
                 </th>
                 {/* Email */}
@@ -825,22 +877,40 @@ export default function Candidates() {
                       }`}>
 
                       {/* SR # */}
-                      <td className={`sticky left-0 z-10 w-[90px] min-w-[90px] max-w-[90px] px-3 py-3 text-xs text-slate-500 font-mono font-semibold whitespace-nowrap transition-colors ${
+                      <td className={`sticky left-0 z-10 w-[106px] min-w-[106px] max-w-[106px] px-3 py-3 text-xs text-slate-500 font-mono font-semibold whitespace-nowrap transition-colors ${
                         row.intention_to_work === "not_suitable"
                           ? "bg-red-50 group-hover:bg-red-100"
                           : row.intention_to_work === "remove_from_main_list"
                           ? "bg-slate-50 group-hover:bg-slate-100"
                           : "bg-white group-hover:bg-[#fff7ed]"
                       }`}>
-                        {row.sr_no ? (
-                          <span className="inline-flex items-center bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-xs font-mono font-semibold text-slate-700 whitespace-nowrap select-none">
-                            {row.sr_no}
-                          </span>
-                        ) : "—"}
+                        <div className="flex items-center gap-2">
+                          {isSuperAdmin && (
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(row.id)}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => {
+                                setSelectedIds((prev) => {
+                                  const next = new Set(prev);
+                                  next.has(row.id) ? next.delete(row.id) : next.add(row.id);
+                                  return next;
+                                });
+                              }}
+                              aria-label={`Select ${row.name}`}
+                              className="rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                            />
+                          )}
+                          {row.sr_no ? (
+                            <span className="inline-flex items-center bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-xs font-mono font-semibold text-slate-700 whitespace-nowrap select-none">
+                              {row.sr_no}
+                            </span>
+                          ) : "—"}
+                        </div>
                       </td>
 
                       {/* Candidate name + pipeline dot + info icon */}
-                      <td className={`sticky left-[90px] z-10 min-w-[240px] px-3 py-3 border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)] transition-colors ${
+                      <td className={`sticky left-[106px] z-10 min-w-[240px] px-3 py-3 border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)] transition-colors ${
                         row.intention_to_work === "not_suitable"
                           ? "bg-red-50 group-hover:bg-red-100"
                           : row.intention_to_work === "remove_from_main_list"
@@ -1016,14 +1086,29 @@ export default function Candidates() {
 
                       {/* Actions */}
                       <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                        {row.placement_id && !row.confirmed_by_employer && hasPermission("placements:confirm") && (
-                          <button
-                            onClick={() => { setConfirmingId(row.placement_id!); sendConfirmation.mutate(row.placement_id!); }}
-                            disabled={confirmingId === row.placement_id}
-                            className="text-xs text-slate-600 border border-slate-200 rounded-lg px-2 py-1 hover:bg-slate-50 whitespace-nowrap disabled:opacity-50 transition">
-                            {confirmingId === row.placement_id ? "Sending…" : "Email to Confirm"}
-                          </button>
-                        )}
+                        <div className="flex items-center gap-1.5 justify-end">
+                          {row.placement_id && !row.confirmed_by_employer && hasPermission("placements:confirm") && (
+                            <button
+                              onClick={() => { setConfirmingId(row.placement_id!); sendConfirmation.mutate(row.placement_id!); }}
+                              disabled={confirmingId === row.placement_id}
+                              className="text-xs text-slate-600 border border-slate-200 rounded-lg px-2 py-1 hover:bg-slate-50 whitespace-nowrap disabled:opacity-50 transition">
+                              {confirmingId === row.placement_id ? "Sending…" : "Email to Confirm"}
+                            </button>
+                          )}
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteError("");
+                                setDeleteTarget({ ids: [row.id], label: `candidate "${formatName(row.name)}"` });
+                              }}
+                              title="Delete candidate (Super Admin)"
+                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
 
@@ -1085,6 +1170,14 @@ export default function Candidates() {
         </div>
       </div>
       )}
+      <DeleteConfirmDialog
+        open={!!deleteTarget}
+        itemLabel={deleteTarget?.label ?? ""}
+        isPending={deleteCandidates.isPending}
+        error={deleteError}
+        onCancel={() => { setDeleteTarget(null); setDeleteError(""); }}
+        onConfirm={() => { if (deleteTarget) deleteCandidates.mutate(deleteTarget.ids); }}
+      />
     </div>
   </div>
 </div>

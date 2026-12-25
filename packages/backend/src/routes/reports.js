@@ -81,6 +81,8 @@ reportsRouter.get("/placements", async (req, res, next) => {
          COALESCE(u_staff.name, '—') AS staff_name,
          COALESCE(c.staff_id, c.created_by, p.created_by) AS staff_id,
          p.start_date,
+         p.end_date,
+         p.employment_status,
          p.confirmed_by_employer
        FROM placements p
        JOIN candidates c  ON c.id = p.candidate_id
@@ -105,8 +107,11 @@ reportsRouter.get("/placements", async (req, res, next) => {
       );
       for (const wc of wcs) {
         if (!wcMap[wc.placement_id]) wcMap[wc.placement_id] = {};
+        const dueIso = wc.due_date instanceof Date
+          ? wc.due_date.toISOString().slice(0, 10)
+          : String(wc.due_date || "").slice(0, 10);
         wcMap[wc.placement_id][wc.check_type] = {
-          due_date: wc.due_date,
+          due_date: dueIso,
           completed: !!wc.completed_at,
         };
       }

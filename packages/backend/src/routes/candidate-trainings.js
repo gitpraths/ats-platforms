@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { requireAuth, requireRole, requirePermission } from "../middleware/auth.js";
+import { requireAuth, requireRole, requirePermission, requireSuperAdmin } from "../middleware/auth.js";
 import {
   listEnrolmentsForCandidate,
   getEnrolment,
@@ -144,7 +144,7 @@ candidateTrainingsRouter.patch(
   }
 );
 
-candidateTrainingsRouter.delete("/:id", requirePermission("training:enroll"), async (req, res, next) => {
+candidateTrainingsRouter.delete("/:id", requireSuperAdmin, async (req, res, next) => {
   try {
     const ok = await deleteEnrolment(req.params.id);
     if (!ok) return res.status(404).json({ success: false, error: "Enrolment not found" });

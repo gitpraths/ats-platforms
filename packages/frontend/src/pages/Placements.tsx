@@ -1,9 +1,11 @@
 import { useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, CheckCircle, Mail, FileText, X, Lock, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+import { Plus, CheckCircle, Mail, FileText, X, Lock, ArrowUpDown, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 import { format } from "date-fns";
 import { fmtDate, toYYYYMMDD, stageLabel, formatName } from "../lib/utils";
+import { computeWageSubsidyDisplay } from "../lib/wageSubsidy";
 import { api } from "../lib/api";
 import type { Placement, Candidate, Employer, Provider, Application } from "../types";
 import { useAuth } from "../contexts/AuthContext";
@@ -44,11 +46,29 @@ function weeksOnPlacement(startDate: string): number {
 
 export default function Placements() {
   const { user } = useAuth();
-  const { hasPermission, isAdmin } = usePermissions();
+  const { hasPermission, isAdmin, isSuperAdmin } = usePermissions();
   const canView = hasPermission("placements:view");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const canCreate = hasPermission("placements:create");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; label: string } | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+
+  const deletePlacements = useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) {
+        await api.delete(`/placements/${id}`);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["placements"] });
+      setSelectedIds(new Set());
+      setDeleteTarget(null);
+      setDeleteError("");
+    },
+    onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete placement"),
+  });
 
   const [filterEmployer, setFilterEmployer] = useState("");
   const [filterProvider, setFilterProvider] = useState("");
@@ -218,12 +238,29 @@ export default function Placements() {
           <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Placements</h1>
           <p className="text-sm text-slate-500 mt-0.5">Track candidate placements and welfare checks</p>
         </div>
-        {canCreate && (
-          <button onClick={() => setShowCreate(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg hover:bg-[#d07d20] text-sm font-medium">
-            <Plus size={15} /> New Placement
-          </button>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {isSuperAdmin && selectedIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError("");
+                setDeleteTarget({
+                  ids: Array.from(selectedIds),
+                  label: `${selectedIds.size} selected placement${selectedIds.size > 1 ? "s" : ""}`,
+                });
+              }}
+              className="flex items-center gap-1.5 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 text-sm font-medium"
+            >
+              <Trash2 size={14} /> Delete Selected ({selectedIds.size})
+            </button>
+          )}
+          {canCreate && (
+            <button onClick={() => setShowCreate(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg hover:bg-[#d07d20] text-sm font-medium">
+              <Plus size={15} /> New Placement
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filters */}
@@ -300,6 +337,24 @@ export default function Placements() {
         <table className="w-full text-sm">
           <thead className="bg-slate-50 border-b select-none">
             <tr>
+              {isSuperAdmin && (
+                <th className="px-3 py-3 w-10">
+                  <input
+                    type="checkbox"
+                    checked={sortedPlacements.length > 0 && sortedPlacements.every((p) => selectedIds.has(p.id))}
+                    onChange={() => {
+                      const allChecked = sortedPlacements.length > 0 && sortedPlacements.every((p) => selectedIds.has(p.id));
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        sortedPlacements.forEach((p) => (allChecked ? next.delete(p.id) : next.add(p.id)));
+                        return next;
+                      });
+                    }}
+                    aria-label="Select all placements"
+                    className="rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                  />
+                </th>
+              )}
               <th
                 onClick={() => handleSort("candidate_sr_no")}
                 className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 transition-colors w-[105px] min-w-[105px] whitespace-nowrap"
@@ -385,7 +440,7 @@ export default function Placements() {
                 className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 transition-colors whitespace-nowrap"
               >
                 <div className="flex items-center gap-1.5 whitespace-nowrap">
-                  <span>Wage Sub Process Status</span>
+                  <span>Wage Subsidy Status</span>
                   {sortField === "wagesub_status" ? (
                     sortDir === "asc" ? <ArrowUp size={13} className="text-[#e88e2e]" /> : <ArrowDown size={13} className="text-[#e88e2e]" />
                   ) : (
@@ -398,13 +453,35 @@ export default function Placements() {
           </thead>
           <tbody className="divide-y">
             {isLoading ? (
-              <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
+              <tr><td colSpan={isSuperAdmin ? 11 : 10} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
             ) : sortedPlacements.length === 0 ? (
-              <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">No placements found.</td></tr>
+              <tr><td colSpan={isSuperAdmin ? 11 : 10} className="px-4 py-8 text-center text-slate-400">No placements found.</td></tr>
             ) : (
               sortedPlacements.map((p) => {
+                const wsDisplay = computeWageSubsidyDisplay({
+                  wage_subsidy: (p as any).wage_subsidy,
+                  wagesub_status: p.wagesub_status,
+                  start_date: p.start_date,
+                });
                 return (
                   <tr key={p.id} className="hover:bg-slate-50 transition">
+                    {isSuperAdmin && (
+                      <td className="px-3 py-3 w-10">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(p.id)}
+                          onChange={() => {
+                            setSelectedIds((prev) => {
+                              const next = new Set(prev);
+                              next.has(p.id) ? next.delete(p.id) : next.add(p.id);
+                              return next;
+                            });
+                          }}
+                          aria-label={`Select placement for ${p.candidate_name}`}
+                          className="rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                        />
+                      </td>
+                    )}
                     <td className="px-4 py-3 w-[105px] min-w-[105px] whitespace-nowrap">
                       {p.candidate_sr_no ? (
                         <span className="inline-flex items-center bg-slate-100 border border-slate-200 px-2 py-0.5 rounded text-xs font-mono font-semibold text-slate-700 whitespace-nowrap select-none">
@@ -437,9 +514,14 @@ export default function Placements() {
                             <span className="text-xs text-purple-600">{p.candidate_work_status.replace("_", " ")}</span>
                           )}
                         </div>
-                        {(p as any).wage_subsidy && (
+                        {wsDisplay.showEligibleBadge && (
                           <span className="text-[10px] text-emerald-600 font-medium block">
                             Wage Sub Eligible {(p as any).wage_subsidy_amount ? `($${Number((p as any).wage_subsidy_amount).toLocaleString()})` : ""}
+                          </span>
+                        )}
+                        {!wsDisplay.showEligibleBadge && wsDisplay.sublabel && (
+                          <span className="text-[10px] text-red-500 font-medium block">
+                            {wsDisplay.sublabel}
                           </span>
                         )}
                       </div>
@@ -477,31 +559,34 @@ export default function Placements() {
                         ? <CheckCircle size={15} className="text-green-600" />
                         : <span className="text-xs text-slate-400">Pending</span>}
                     </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold border ${
-                        p.wagesub_status === "agreement_signed" || p.wagesub_status === "approved" ? "bg-blue-50 text-blue-700 border-blue-200" :
-                        p.wagesub_status === "in_progress" ? "bg-amber-50 text-amber-700 border-amber-200" :
-                        p.wagesub_status === "claimed"     ? "bg-purple-50 text-purple-700 border-purple-200" :
-                        p.wagesub_status === "paid"        ? "bg-green-50 text-green-700 border-green-200" :
-                        p.wagesub_status === "not_applicable" ? "bg-slate-100 text-slate-500 border-slate-200" :
-                        "bg-slate-100 text-slate-600 border-slate-200"
-                      }`}>
-                        {p.wagesub_status === "agreement_signed" ? "Agreement Signed" :
-                         p.wagesub_status === "in_progress" ? "In Progress" :
-                         p.wagesub_status === "not_applicable" ? "N/A" :
-                         p.wagesub_status ? p.wagesub_status.charAt(0).toUpperCase() + p.wagesub_status.slice(1) : "Pending"}
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold border ${wsDisplay.badgeClass}`}>
+                        {wsDisplay.label}
                       </span>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2 justify-end">
                         <Link to={`/placements/${p.id}`}
-                          className="text-xs text-slate-500 border rounded px-2 py-1 hover:bg-slate-50">View</Link>
+                          className="text-xs text-slate-600 border border-slate-200 rounded px-2.5 py-1 hover:bg-slate-50 whitespace-nowrap font-medium">Placement Info</Link>
                         {isAdmin && (
                           <button
                             onClick={() => setInvoicingPlacement(p)}
                             title="Generate Invoice for Placement"
                             className="flex items-center gap-1 text-xs text-slate-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 hover:bg-amber-100 font-medium transition-colors">
                             <FileText size={11} className="text-[#e88e2e]" /> Invoice
+                          </button>
+                        )}
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError("");
+                              setDeleteTarget({ ids: [p.id], label: `placement for "${formatName(p.candidate_name)}"` });
+                            }}
+                            title="Delete placement (Super Admin)"
+                            className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                          >
+                            <Trash2 size={14} />
                           </button>
                         )}
                       </div>
@@ -527,6 +612,15 @@ export default function Placements() {
           }}
         />
       )}
+
+      <DeleteConfirmDialog
+        open={!!deleteTarget}
+        itemLabel={deleteTarget?.label ?? ""}
+        isPending={deletePlacements.isPending}
+        error={deleteError}
+        onCancel={() => { setDeleteTarget(null); setDeleteError(""); }}
+        onConfirm={() => { if (deleteTarget) deletePlacements.mutate(deleteTarget.ids); }}
+      />
 
       {/* Create Placement Dialog */}
       {showCreate && (

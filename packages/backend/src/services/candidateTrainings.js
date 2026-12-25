@@ -160,22 +160,22 @@ function buildEnrolmentFilters({ status, training_id, provider_id, date_from, da
     idx++;
   }
   if (provider_id) {
-    conditions.push(`t.provider_id = $${idx}`);
+    conditions.push(`COALESCE(t.provider_id, c.provider_id) = $${idx}`);
     params.push(provider_id);
     idx++;
   }
   if (date_from) {
-    conditions.push(`ct.start_date >= $${idx}`);
+    conditions.push(`COALESCE(ct.start_date, ct.created_at::date) >= $${idx}::date`);
     params.push(date_from);
     idx++;
   }
   if (date_to) {
-    conditions.push(`ct.start_date <= $${idx}`);
+    conditions.push(`COALESCE(ct.start_date, ct.created_at::date) <= $${idx}::date`);
     params.push(date_to);
     idx++;
   }
   if (search) {
-    conditions.push(`c.name ILIKE $${idx}`);
+    conditions.push(`(c.name ILIKE $${idx} OR c.sr_no ILIKE $${idx})`);
     params.push(`%${search}%`);
     idx++;
   }
@@ -198,8 +198,8 @@ export async function listEnrolments(filters) {
             c.sr_no AS candidate_sr_no
        FROM candidate_trainings ct
        JOIN trainings t      ON t.id = ct.training_id
-       LEFT JOIN providers p ON p.id = t.provider_id
        JOIN candidates c     ON c.id = ct.candidate_id
+       LEFT JOIN providers p ON p.id = COALESCE(t.provider_id, c.provider_id)
        ${where}
        ORDER BY ct.start_date DESC NULLS LAST, ct.created_at DESC
        LIMIT $${nextIdx} OFFSET $${nextIdx + 1}`,

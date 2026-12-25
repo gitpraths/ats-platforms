@@ -33,8 +33,8 @@ export function requireRole(...roles) {
       req.user.role = liveRole;
       req.user.permissions = rows[0].permissions || [];
 
-      // Super admin and admin bypass any role check
-      if (liveRole === "super_admin" || liveRole === "admin") return next();
+      // Only Super Admin bypasses all role checks unconditionally
+      if (liveRole === "super_admin") return next();
 
       let allowed = false;
       for (const r of roles) {
@@ -42,7 +42,7 @@ export function requireRole(...roles) {
           allowed = true;
           break;
         }
-        if (r === "staff" && ["staff", "hr", "marketing"].includes(liveRole)) {
+        if (r === "staff" && ["staff", "hr", "marketing", "admin"].includes(liveRole)) {
           allowed = true;
           break;
         }
@@ -73,8 +73,8 @@ export function requirePermission(...requiredPermissions) {
       req.user.role = liveRole;
       req.user.permissions = userPerms;
 
-      // Super Admin and Admin bypass all granular permission checks
-      if (liveRole === "super_admin" || liveRole === "admin") return next();
+      // Only Super Admin bypasses granular permission checks
+      if (liveRole === "super_admin") return next();
 
       const hasAll = requiredPermissions.every((p) => userPerms.includes(p));
       if (!hasAll) {
@@ -104,7 +104,8 @@ export function requireAnyPermission(...permissions) {
       req.user.role = liveRole;
       req.user.permissions = userPerms;
 
-      if (liveRole === "super_admin" || liveRole === "admin") return next();
+      // Only Super Admin bypasses granular permission checks
+      if (liveRole === "super_admin") return next();
 
       const hasAny = permissions.some((p) => userPerms.includes(p));
       if (!hasAny) {
@@ -120,3 +121,26 @@ export function requireAnyPermission(...permissions) {
   };
 }
 
+export async function requireSuperAdmin(req, res, next) {
+  if (!req.user?.id) return res.status(401).json({ success: false, error: "Unauthorized" });
+
+  try {
+    const { pool } = await import("../config/db.js");
+    const { rows } = await pool.query("SELECT role, email, permissions FROM users WHERE id = $1", [req.user.id]);
+    if (!rows[0]) return res.status(403).json({ success: false, error: "Forbidden" });
+
+    const liveRole = rows[0].role;
+    req.user.role = liveRole;
+    req.user.permissions = rows[0].permissions || [];
+
+    if (liveRole !== "super_admin") {
+      return res.status(403).json({
+        success: false,
+        error: "Forbidden. Only Super Admins can permanently delete records.",
+      });
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}

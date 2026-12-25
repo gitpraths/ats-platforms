@@ -24,7 +24,8 @@ interface PlacementReport {
   placement_id: string; candidate_name: string; candidate_sr_no?: string;
   job_title: string; employer_name: string; provider_name: string;
   staff_name?: string; staff_id?: string;
-  start_date: string; confirmed_by_employer: boolean;
+  start_date: string; end_date?: string | null; employment_status?: string | null;
+  confirmed_by_employer: boolean;
   welfare_checks: Record<WelfareCheckType, { due_date: string; completed: boolean }>;
 }
 
@@ -635,7 +636,9 @@ export default function Reports() {
                             ? <span className="text-green-600 text-xs font-semibold">✓ Yes</span>
                             : <span className="text-slate-400 text-xs">Pending</span>}
                         </td>
-                        <td className="px-3 py-3" colSpan={5}><WelfareCheckDots checks={wcs} /></td>
+                        <td className="px-3 py-3" colSpan={5}>
+                          <WelfareCheckDots checks={wcs} endDate={r.end_date} employmentStatus={r.employment_status} />
+                        </td>
                       </tr>
                     </>
                   );

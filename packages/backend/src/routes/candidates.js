@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { pool } from "../config/db.js";
-import { requireAuth, requireRole, requirePermission } from "../middleware/auth.js";
+import { requireAuth, requireRole, requirePermission, requireSuperAdmin } from "../middleware/auth.js";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
@@ -637,7 +637,7 @@ candidatesRouter.delete(
 );
 
 // DELETE /api/candidates/:id
-candidatesRouter.delete("/:id", requirePermission("candidates:delete"), async (req, res, next) => {
+candidatesRouter.delete("/:id", requireSuperAdmin, async (req, res, next) => {
   try {
     const { rows } = await pool.query("DELETE FROM candidates WHERE id = $1 RETURNING id", [req.params.id]);
     if (!rows[0]) return res.status(404).json({ success: false, error: "Candidate not found" });
