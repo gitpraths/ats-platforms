@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Shield } from "lucide-react";
 import { format } from "date-fns";
@@ -28,12 +28,20 @@ export default function Profile() {
   });
 
   const [name, setName]       = useState(user?.name ?? "");
+  const [emailSignature, setEmailSignature] = useState(user?.email_signature ?? "");
   const [saved, setSaved]     = useState(false);
   const [error, setError]     = useState("");
   const [preview, setPreview] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (user) {
+      setName(user.name ?? "");
+      setEmailSignature(user.email_signature ?? "");
+    }
+  }, [user]);
+
   const updateProfile = useMutation({
-    mutationFn: () => api.put("/users/me", { name }),
+    mutationFn: () => api.put("/users/me", { name: name || user?.name || "", email_signature: emailSignature }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["me"] });
       setSaved(true);
@@ -138,6 +146,19 @@ export default function Profile() {
             <label className="block text-sm font-medium text-slate-700 mb-1">Role</label>
             <input value={user?.role?.replace("_", " ") ?? ""} readOnly
               className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-400 cursor-not-allowed" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Email Signature
+              <span className="ml-1.5 text-xs font-normal text-slate-400">(Appended to Employer Welcome Letters & Reminders)</span>
+            </label>
+            <textarea
+              rows={4}
+              value={emailSignature}
+              onChange={(e) => setEmailSignature(e.target.value)}
+              placeholder={`Kind regards,\n${displayName || "Your Name"}\nRecruitment Consultant | WorkVision Australia\nPhone: 04XX XXX XXX\nwww.workvision.com.au`}
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+            />
           </div>
 
           <button

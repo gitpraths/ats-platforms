@@ -8,6 +8,7 @@ import SessionExpiringDialog from "./components/SessionExpiringDialog";
 import { Toaster } from "./components/ui/toaster";
 import CreateJobDialog from "./components/CreateJobDialog";
 import ChangePasswordModal from "./components/ChangePasswordModal";
+import NotificationBell from "./components/NotificationBell";
 import Login            from "./pages/Login";
 import Dashboard        from "./pages/Dashboard";
 import Jobs             from "./pages/Jobs";
@@ -235,6 +236,7 @@ function Layout({ children }: { children: React.ReactNode }) {
           )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
+          <NotificationBell />
           {isAdmin && <AdminMenu />}
           <ProfileMenu />
         </div>

@@ -13,6 +13,7 @@ export interface User {
   role: UserRole;
   permissions?: string[];
   avatar_url?: string;
+  email_signature?: string | null;
   provider_id?: string | null;
   created_at?: string;
   updated_at?: string;

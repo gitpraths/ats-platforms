@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { pool } from "../config/db.js";
-import { requireAuth, requireRole, requirePermission, requireSuperAdmin } from "../middleware/auth.js";
+import { requireAuth, requireRole, requirePermission, requireAnyPermission, requireSuperAdmin } from "../middleware/auth.js";
 import { toTitleCase } from "../utils/index.js";
+import { sendEmployerWelcomeLetter } from "../services/email.js";
 
 export const employersRouter = Router();
 employersRouter.use(requireAuth);
@@ -94,6 +95,54 @@ employersRouter.get("/:id", requirePermission("employers:view"), async (req, res
     );
 
     res.json({ success: true, data: { ...rows[0], jobs, placements } });
+  } catch (err) { next(err); }
+});
+
+// ── POST /api/employers/:id/welcome-letter ───────────────
+employersRouter.post("/:id/welcome-letter", requireAnyPermission("employers:create", "employers:edit"), async (req, res, next) => {
+  try {
+    const { rows: empRows } = await pool.query("SELECT * FROM employers WHERE id = $1", [req.params.id]);
+    if (!empRows[0]) return res.status(404).json({ success: false, error: "Employer not found" });
+    const employer = empRows[0];
+
+    const { rows: staffRows } = await pool.query(
+      "SELECT name, email, email_signature FROM users WHERE id = $1",
+      [req.user.id]
+    );
+    const staff = staffRows[0] || { name: "WorkVision Team", email_signature: null };
+
+    const toEmail = (req.body.to_email || employer.contact_email || "").trim();
+    if (!toEmail || !toEmail.includes("@")) {
+      return res.status(400).json({ success: false, error: "A valid recipient email address is required" });
+    }
+
+    const subject = (req.body.subject || `Welcome to WorkVision Australia — ${employer.name}`).trim();
+    const defaultBody = `Dear ${employer.contact_name || employer.name},\n\nWelcome to WorkVision Australia! We are delighted to partner with ${employer.name} to support your hiring and workforce needs.\n\nOur recruitment team works closely with employers across Australia to connect you with job-ready, pre-screened candidates tailored to your roles, along with ongoing post-placement support and wage subsidy guidance where eligible.\n\nWhenever you have a new vacancy or workforce requirement, simply reach out to our team and we will take care of the rest.\n\nWe look forward to a successful partnership with you.`;
+    const body = (req.body.body || defaultBody).trim();
+
+    if (req.body.dry_run) {
+      return res.json({
+        success: true,
+        data: { dry_run: true, to_email: toEmail, subject, body, staff_name: staff.name, staff_signature: staff.email_signature || "" },
+      });
+    }
+
+    const result = await sendEmployerWelcomeLetter({
+      employer,
+      toEmail,
+      subject,
+      body,
+      staffName: staff.name,
+      staffSignature: staff.email_signature,
+    });
+
+    await pool.query(
+      `INSERT INTO activity_log (entity_type, entity_id, action, performed_by, metadata)
+       VALUES ('employer', $1, 'welcome_letter_sent', $2, $3)`,
+      [employer.id, req.user.id, JSON.stringify({ to_email: toEmail, subject })]
+    ).catch(() => {});
+
+    res.json({ success: true, data: { sent: true, to_email: toEmail, messageId: result?.messageId } });
   } catch (err) { next(err); }
 });
 

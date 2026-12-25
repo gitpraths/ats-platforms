@@ -8,6 +8,7 @@ import { fileURLToPath } from "url";
 import { mountCandidateTrainingsList } from "./candidate-trainings.js";
 import { toTitleCase } from "../utils/toTitleCase.js";
 import { uploadToR2, getFromR2, deleteFromR2 } from "../services/r2Storage.js";
+import { createNotification } from "../services/notifications.js";
 import logger from "../config/logger.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -62,6 +63,16 @@ candidatesRouter.patch("/bulk-assign", requirePermission("candidates:edit"), asy
        WHERE id = ANY($3::uuid[])`,
       [targetStaffId, req.user.id, candidate_ids]
     );
+    if (targetStaffId && rowCount > 0) {
+      createNotification({
+        recipientUserId: targetStaffId,
+        actorUserId: req.user.id,
+        type: "candidate_assigned",
+        title: `${rowCount} candidate${rowCount > 1 ? "s" : ""} assigned to you`,
+        message: `${req.user.name || "A team member"} assigned ${rowCount} candidate${rowCount > 1 ? "s" : ""} to your caseload.`,
+        link: "/candidates",
+      });
+    }
     res.json({ success: true, data: { updated: rowCount, staff_id: targetStaffId } });
   } catch (err) { next(err); }
 });
@@ -77,7 +88,21 @@ candidatesRouter.patch("/:id/star", requirePermission("candidates:edit"), async 
       is_starred === undefined ? [req.params.id, req.user.id] : [req.params.id, req.user.id, Boolean(is_starred)]
     );
     if (!rows[0]) return res.status(404).json({ success: false, error: "Candidate not found" });
-    res.json({ success: true, data: rows[0] });
+    const updatedCand = rows[0];
+    const ownerId = updatedCand.staff_id || updatedCand.created_by;
+    if (ownerId && ownerId !== req.user.id) {
+      createNotification({
+        recipientUserId: ownerId,
+        actorUserId: req.user.id,
+        type: staff_id && staff_id === ownerId ? "candidate_assigned" : "candidate_updated",
+        title: staff_id && staff_id === ownerId
+          ? `Candidate assigned: ${updatedCand.name}`
+          : `Candidate updated: ${updatedCand.name}`,
+        message: `${req.user.name || "A team member"} updated ${updatedCand.name}'s profile.`,
+        link: `/candidates/${updatedCand.id}`,
+      });
+    }
+    res.json({ success: true, data: updatedCand });
   } catch (err) { next(err); }
 });
 
@@ -472,7 +497,21 @@ candidatesRouter.put("/:id", requirePermission("candidates:edit"), async (req, r
       ]
     );
     if (!rows[0]) return res.status(404).json({ success: false, error: "Candidate not found" });
-    res.json({ success: true, data: rows[0] });
+    const updatedCand = rows[0];
+    const ownerId = updatedCand.staff_id || updatedCand.created_by;
+    if (ownerId && ownerId !== req.user.id) {
+      createNotification({
+        recipientUserId: ownerId,
+        actorUserId: req.user.id,
+        type: staff_id && staff_id === ownerId ? "candidate_assigned" : "candidate_updated",
+        title: staff_id && staff_id === ownerId
+          ? `Candidate assigned: ${updatedCand.name}`
+          : `Candidate updated: ${updatedCand.name}`,
+        message: `${req.user.name || "A team member"} updated ${updatedCand.name}'s profile.`,
+        link: `/candidates/${updatedCand.id}`,
+      });
+    }
+    res.json({ success: true, data: updatedCand });
   } catch (err) { next(err); }
 });
 
@@ -679,6 +718,23 @@ candidatesRouter.post("/:id/notes", requirePermission("candidates:edit"), async 
         WHERE n.id = $1`,
       [rows[0].id]
     );
+    // Notify candidate's assigned staff if another staff member added a note
+    pool.query("SELECT name, COALESCE(staff_id, created_by) AS owner_id FROM candidates WHERE id = $1", [req.params.id])
+      .then(({ rows: cRows }) => {
+        const c = cRows[0];
+        if (c?.owner_id && c.owner_id !== req.user.id) {
+          createNotification({
+            recipientUserId: c.owner_id,
+            actorUserId: req.user.id,
+            type: "candidate_note",
+            title: `New note on ${c.name}`,
+            message: `${full[0]?.author_name || "Staff"}: "${body.trim().slice(0, 100)}"`,
+            link: `/candidates/${req.params.id}`,
+          });
+        }
+      })
+      .catch(() => {});
+
     res.status(201).json({ success: true, data: full[0] });
   } catch (err) { next(err); }
 });

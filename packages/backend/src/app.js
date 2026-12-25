@@ -27,6 +27,7 @@ import { candidatePoolRouter } from "./routes/candidate-pool.js";
 import { msAuthRouter }        from "./routes/ms-auth.js";
 import { industriesRouter, workTypesRouter, workStatusRouter } from "./routes/master.js";
 import { consultantsRouter }  from "./routes/consultants.js";
+import { notificationsRouter } from "./routes/notifications.js";
 import { getFromR2 }          from "./services/r2Storage.js";
 
 import { errorHandler }       from "./middleware/errorHandler.js";
@@ -173,6 +174,7 @@ app.use("/api/session",        sessionRouter);
 app.use("/api/stats",          statsRouter);
 app.use("/api/providers",      providersRouter);
 app.use("/api/consultants",    consultantsRouter);
+app.use("/api/notifications",  notificationsRouter);
 app.use("/api/employers",      employersRouter);
 app.use("/api/placements",     placementsRouter);
 app.use("/api/welfare-checks", welfareChecksRouter);

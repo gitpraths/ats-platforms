@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ExternalLink, Trash2, Download } from "lucide-react";
+import { ExternalLink, Trash2, Download, Mail } from "lucide-react";
 import { exportToExcel } from "../../lib/excelExport";
+import { TrainingReminderModal } from "./TrainingReminderModal";
 import { useCandidateTrainingsList, useTrainingStats } from "../../hooks/useCandidateTrainings";
 import { useTrainings } from "../../hooks/useTrainings";
 import { api } from "../../lib/api";
@@ -84,6 +85,7 @@ export function EnrolmentsTab({
   const [page, setPage] = useState<number>(1);
   const [invoicingEnrolment, setInvoicingEnrolment] = useState<(CandidateTraining & { candidate_name: string }) | null>(null);
   const [editingEnrolment, setEditingEnrolment] = useState<CandidateTraining | null>(null);
+  const [remindingEnrolment, setRemindingEnrolment] = useState<CandidateTraining | null>(null);
 
   // Apply prefilter from Cohort enrol "View enrolments" handoff
   useEffect(() => {
@@ -355,6 +357,19 @@ export function EnrolmentsTab({
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap min-w-[130px]">
                     <div className="inline-flex items-center justify-end gap-2.5 whitespace-nowrap">
+                      {(e.status === "enrolled" || e.status === "in_progress") && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setRemindingEnrolment(e)}
+                            title="Send reminder email to candidate"
+                            className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded font-medium transition"
+                          >
+                            <Mail size={11} /> Remind
+                          </button>
+                          <span className="text-slate-300">·</span>
+                        </>
+                      )}
                       <button
                         onClick={() => setEditingEnrolment(e)}
                         className="text-xs text-slate-600 hover:text-slate-900 hover:underline font-medium"
@@ -407,6 +422,13 @@ export function EnrolmentsTab({
           candidateId={editingEnrolment.candidate_id}
           enrolment={editingEnrolment}
           onClose={() => setEditingEnrolment(null)}
+        />
+      )}
+
+      {remindingEnrolment && (
+        <TrainingReminderModal
+          enrolment={remindingEnrolment}
+          onClose={() => setRemindingEnrolment(null)}
         />
       )}
 

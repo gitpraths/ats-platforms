@@ -3,6 +3,7 @@ import { pool } from "../config/db.js";
 import { requireAuth, requireRole, requirePermission, requireSuperAdmin } from "../middleware/auth.js";
 import { validateJobStatusTransition, toTitleCase } from "../utils/index.js";
 import { sendVacancyBroadcast, sendMultiVacancyBroadcast, sendEmail } from "../services/email.js";
+import { notifyAllStaff } from "../services/notifications.js";
 
 export const jobsRouter = Router();
 jobsRouter.use(requireAuth);
@@ -201,7 +202,15 @@ jobsRouter.post("/", requirePermission("jobs:create"), async (req, res, next) =>
         status || 'draft', req.user.id,
       ]
     );
-    res.status(201).json({ success: true, data: rows[0] });
+    const createdJob = rows[0];
+    notifyAllStaff({
+      actorUserId: req.user.id,
+      type: "vacancy_created",
+      title: `New Vacancy: ${cleanTitle}`,
+      message: `${req.user.name || "A team member"} added vacancy VAC-${String(createdJob.job_number || "").padStart(3, "0")} (${cleanTitle}).`,
+      link: `/jobs/${createdJob.id}`,
+    });
+    res.status(201).json({ success: true, data: createdJob });
   } catch (err) { next(err); }
 });
 
