@@ -509,6 +509,20 @@ export default function Reports() {
                   placeholder="Search status..."
                 />
               </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Sort By Date</label>
+                <select
+                  value={vacSort.dir === "asc" ? "oldest" : "newest"}
+                  onChange={(e) => {
+                    const dir = e.target.value === "oldest" ? "asc" : "desc";
+                    setVacSort({ col: "created_at", dir });
+                  }}
+                  className="border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#e88e2e]"
+                >
+                  <option value="newest">Newest First</option>
+                  <option value="oldest">Oldest First</option>
+                </select>
+              </div>
             </>
           )}
           <button onClick={applyFilters}

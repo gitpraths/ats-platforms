@@ -88,21 +88,7 @@ candidatesRouter.patch("/:id/star", requirePermission("candidates:edit"), async 
       is_starred === undefined ? [req.params.id, req.user.id] : [req.params.id, req.user.id, Boolean(is_starred)]
     );
     if (!rows[0]) return res.status(404).json({ success: false, error: "Candidate not found" });
-    const updatedCand = rows[0];
-    const ownerId = updatedCand.staff_id || updatedCand.created_by;
-    if (ownerId && ownerId !== req.user.id) {
-      createNotification({
-        recipientUserId: ownerId,
-        actorUserId: req.user.id,
-        type: staff_id && staff_id === ownerId ? "candidate_assigned" : "candidate_updated",
-        title: staff_id && staff_id === ownerId
-          ? `Candidate assigned: ${updatedCand.name}`
-          : `Candidate updated: ${updatedCand.name}`,
-        message: `${req.user.name || "A team member"} updated ${updatedCand.name}'s profile.`,
-        link: `/candidates/${updatedCand.id}`,
-      });
-    }
-    res.json({ success: true, data: updatedCand });
+    res.json({ success: true, data: rows[0] });
   } catch (err) { next(err); }
 });
 
@@ -498,6 +484,28 @@ candidatesRouter.put("/:id", requirePermission("candidates:edit"), async (req, r
     );
     if (!rows[0]) return res.status(404).json({ success: false, error: "Candidate not found" });
     const updatedCand = rows[0];
+
+    // Bidirectional sync: if candidate work_status was explicitly changed, keep latest placement in sync
+    if (work_status) {
+      if (work_status === "placed") {
+        await pool.query(
+          `UPDATE placements
+           SET employment_status = 'active', end_date = NULL, updated_at = NOW()
+           WHERE id = (
+             SELECT id FROM placements WHERE candidate_id = $1 ORDER BY created_at DESC LIMIT 1
+           ) AND COALESCE(employment_status, 'active') != 'active'`,
+          [updatedCand.id]
+        ).catch(() => {});
+      } else if (work_status === "job_seeking" || work_status === "inactive") {
+        await pool.query(
+          `UPDATE placements
+           SET employment_status = 'terminated', end_date = COALESCE(end_date, CURRENT_DATE), updated_at = NOW()
+           WHERE candidate_id = $1 AND end_date IS NULL AND COALESCE(employment_status, 'active') = 'active'`,
+          [updatedCand.id]
+        ).catch(() => {});
+      }
+    }
+
     const ownerId = updatedCand.staff_id || updatedCand.created_by;
     if (ownerId && ownerId !== req.user.id) {
       createNotification({
