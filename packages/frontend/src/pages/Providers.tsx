@@ -60,7 +60,7 @@ export default function Providers() {
 
   return (
     <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-3 sm:p-4 flex flex-col overflow-hidden">
-      <div className="w-full max-w-6xl mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-4 sm:p-5 flex flex-col min-h-0 overflow-hidden gap-3">
+      <div className="w-full max-w-7xl xl:max-w-[1440px] mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-4 sm:p-5 flex flex-col min-h-0 overflow-hidden gap-3">
         <div className="flex-none space-y-3">
         <div className="flex items-center justify-between">
         <div>
