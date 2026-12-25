@@ -53,8 +53,9 @@ reportsRouter.get("/providers", async (req, res, next) => {
 // ── GET /api/reports/placements ──────────────────────────
 reportsRouter.get("/placements", async (req, res, next) => {
   try {
-    const { from, to, employer_id, provider_id, staff_id, page = 1, limit = 50 } = req.query;
+    const { from, to, employer_id, provider_id, staff_id, sort = "newest", page = 1, limit = 50 } = req.query;
     const offset = (Number(page) - 1) * Number(limit);
+    const orderDir = String(sort).toLowerCase() === "oldest" ? "ASC" : "DESC";
 
     const conditions = [];
     const params = [];
@@ -91,7 +92,7 @@ reportsRouter.get("/placements", async (req, res, next) => {
        LEFT JOIN providers pr ON pr.id = c.provider_id
        LEFT JOIN users u_staff ON u_staff.id = COALESCE(c.staff_id, c.created_by, p.created_by)
        ${where}
-       ORDER BY p.start_date DESC
+       ORDER BY p.start_date ${orderDir} NULLS LAST, p.created_at ${orderDir}
        LIMIT $${idx} OFFSET $${idx + 1}`,
       [...params, Number(limit), offset]
     );

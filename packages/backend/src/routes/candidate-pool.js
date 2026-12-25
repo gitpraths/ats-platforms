@@ -14,8 +14,22 @@ function tabCondition(tab, intentionFilter = "") {
           AND a.deleted_at IS NULL
           AND a.stage IN ('applied','screening','interview','ets')
       ) AND c.work_status != 'inactive' AND COALESCE(c.intention_to_work, '') != 'remove_from_main_list'`;
+    case "interview":
+      return `EXISTS (
+        SELECT 1 FROM applications a
+        WHERE a.candidate_id = c.id
+          AND a.deleted_at IS NULL
+          AND a.stage = 'interview'
+      ) AND c.work_status != 'inactive' AND COALESCE(c.intention_to_work, '') != 'remove_from_main_list'`;
+    case "ets":
+      return `EXISTS (
+        SELECT 1 FROM applications a
+        WHERE a.candidate_id = c.id
+          AND a.deleted_at IS NULL
+          AND a.stage = 'ets'
+      ) AND c.work_status != 'inactive' AND COALESCE(c.intention_to_work, '') != 'remove_from_main_list'`;
     case "placed":
-      return `c.work_status = 'placed'`;
+      return `(c.work_status = 'placed' OR EXISTS (SELECT 1 FROM placements p WHERE p.candidate_id = c.id))`;
     case "not_successful":
       return `NOT EXISTS (
           SELECT 1 FROM applications a
@@ -58,6 +72,7 @@ candidatePoolRouter.get("/", requirePermission("candidates:view"), async (req, r
       industry_q     = "",
       comments_q     = "",
       staff_id       = "",
+      provider_id    = "",
       consultant_id  = "",
       intention_to_work = "",
       referral_date  = "",
@@ -73,7 +88,7 @@ candidatePoolRouter.get("/", requirePermission("candidates:view"), async (req, r
     } = req.query;
 
     const page   = Math.max(1, Number(rawPage));
-    const limit  = Math.min(100, Math.max(1, Number(rawLimit)));
+    const limit  = Math.min(5000, Math.max(1, Number(rawLimit)));
     const offset = (page - 1) * limit;
 
     // ── Build dynamic WHERE conditions ───────────────────────
@@ -125,6 +140,16 @@ candidatePoolRouter.get("/", requirePermission("candidates:view"), async (req, r
       }
     }
 
+    // Exact Provider filter
+    if (provider_id) {
+      if (provider_id === "unassigned") {
+        conditions.push(`c.provider_id IS NULL`);
+      } else {
+        conditions.push(`c.provider_id = $${idx++}`);
+        params.push(provider_id);
+      }
+    }
+
     // Provider Consultant filter
     if (consultant_id) {
       if (consultant_id === "unassigned") {
@@ -161,12 +186,19 @@ candidatePoolRouter.get("/", requirePermission("candidates:view"), async (req, r
        LEFT JOIN consultants con ON con.id = c.consultant_id
        LEFT JOIN users u_staff   ON u_staff.id = COALESCE(c.staff_id, c.created_by)
        LEFT JOIN LATERAL (
-         SELECT id, job_id, employer_id, start_date, created_at, confirmed_by_employer
+         SELECT id, job_id, employer_id, start_date, end_date, employment_status, created_at, confirmed_by_employer
          FROM placements
          WHERE candidate_id = c.id
          ORDER BY created_at DESC
          LIMIT 1
        ) lp ON true
+       LEFT JOIN LATERAL (
+         SELECT file_name AS cv_filename, created_at AS cv_uploaded_at
+         FROM candidate_documents
+         WHERE candidate_id = c.id
+         ORDER BY (document_type = 'cv') DESC, created_at DESC
+         LIMIT 1
+       ) lcv ON true
        LEFT JOIN employers e ON e.id = lp.employer_id
        LEFT JOIN jobs j ON j.id = lp.job_id
        LEFT JOIN LATERAL (
@@ -190,9 +222,12 @@ candidatePoolRouter.get("/", requirePermission("candidates:view"), async (req, r
       `SELECT
          c.id, c.name, c.email, c.phone,
          c.sr_no,
+         c.is_starred,
+         c.updated_at,
          c.city, c.state, c.suburb, c.date_referred,
          c.work_status,
          c.intention_to_work,
+         c.provider_id,
          c.consultant_id,
          COALESCE(c.staff_id, c.created_by) AS staff_id,
          u_staff.name    AS staff_name,
@@ -208,7 +243,12 @@ candidatePoolRouter.get("/", requirePermission("candidates:view"), async (req, r
          con.name        AS consultant_name,
          lp.id           AS placement_id,
          lp.start_date   AS job_start_date,
+         lp.end_date     AS placement_end_date,
+         lp.employment_status AS placement_status,
          lp.confirmed_by_employer,
+         (lcv.cv_filename IS NOT NULL) AS has_cv,
+         lcv.cv_filename,
+         lcv.cv_uploaded_at,
          COALESCE(e.name, la.app_employer_name) AS employer_name,
          COALESCE(j.title, la.app_job_title) AS job_title,
          la.stage          AS latest_stage,
@@ -259,9 +299,9 @@ candidatePoolRouter.get("/", requirePermission("candidates:view"), async (req, r
       `SELECT
          COUNT(*) FILTER (WHERE ${tabCondition("all", intention_to_work)} AND ${referredDateCond})::int AS all_count,
          COUNT(*) FILTER (WHERE ${tabCondition("in_progress", intention_to_work)} AND ${referredDateCond})::int AS in_progress_count,
-         COUNT(*) FILTER (WHERE ${tabCondition("placed", intention_to_work)} AND ${placedDateCond})::int AS placed_count,
-         COUNT(*) FILTER (WHERE ${tabCondition("not_successful", intention_to_work)} AND ${referredDateCond})::int AS not_successful_count,
-         COUNT(*) FILTER (WHERE ${tabCondition("inactive", intention_to_work)} AND ${referredDateCond})::int AS inactive_count
+         COUNT(*) FILTER (WHERE ${tabCondition("interview", intention_to_work)} AND ${referredDateCond})::int AS interview_count,
+         COUNT(*) FILTER (WHERE ${tabCondition("ets", intention_to_work)} AND ${referredDateCond})::int AS ets_count,
+         COUNT(*) FILTER (WHERE ${tabCondition("placed", intention_to_work)} AND ${placedDateCond})::int AS placed_count
        FROM candidates c
        ${lateralJoins}
        WHERE 1=1 ${colWhere}`,
@@ -271,9 +311,9 @@ candidatePoolRouter.get("/", requirePermission("candidates:view"), async (req, r
     const tabCounts = {
       all:            countRows[0].all_count,
       in_progress:    countRows[0].in_progress_count,
+      interview:      countRows[0].interview_count,
+      ets:            countRows[0].ets_count,
       placed:         countRows[0].placed_count,
-      not_successful: countRows[0].not_successful_count,
-      inactive:       countRows[0].inactive_count,
     };
 
     res.json({

@@ -101,6 +101,12 @@ export default function EmployerDetail() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {hasPermission("jobs:create") && (
+            <button onClick={() => setJobDialogOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 bg-[#e88e2e] text-white rounded-lg text-sm font-medium hover:bg-[#d07d20]">
+              <Plus size={14} /> Add Vacancy
+            </button>
+          )}
           {canEdit && (
             <button onClick={() => navigate(`/employers/${id}/edit`)}
               className="flex items-center gap-1.5 px-3 py-2 border rounded-lg text-sm hover:bg-slate-50">

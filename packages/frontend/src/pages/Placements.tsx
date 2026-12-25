@@ -1,13 +1,14 @@
 import { useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, CheckCircle, Mail, FileText, X, Lock, ArrowUpDown, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
+import { Plus, CheckCircle, Mail, FileText, X, Lock, ArrowUpDown, ArrowUp, ArrowDown, Trash2, Search, Download } from "lucide-react";
 import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
+import { exportToExcel } from "../lib/excelExport";
 import { format } from "date-fns";
 import { fmtDate, toYYYYMMDD, stageLabel, formatName } from "../lib/utils";
 import { computeWageSubsidyDisplay } from "../lib/wageSubsidy";
 import { api } from "../lib/api";
-import type { Placement, Candidate, Employer, Provider, Application } from "../types";
+import type { Placement, Candidate, Employer, Provider, Application, User as UserRecord } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { usePermissions } from "../hooks/usePermissions";
 
@@ -70,12 +71,16 @@ export default function Placements() {
     onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete placement"),
   });
 
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [filterStaff, setFilterStaff] = useState("");
   const [filterEmployer, setFilterEmployer] = useState("");
   const [filterProvider, setFilterProvider] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage]       = useState(1);
   const [perPage, setPerPage] = useState(50);
+  const [exporting, setExporting] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [invoicingPlacement, setInvoicingPlacement] = useState<Placement | null>(null);
   const [createForm, setCreateForm] = useState<CreateForm>({
@@ -86,10 +91,13 @@ export default function Placements() {
   const PER_PAGE  = perPage;
   const validFrom = validDate(from);
   const validTo   = validDate(to);
-  const hasActiveFilters = Boolean(from || to || filterEmployer || filterProvider);
+  const hasActiveFilters = Boolean(searchQuery.trim() || filterStatus !== "all" || filterStaff || from || to || filterEmployer || filterProvider);
 
   const params = new URLSearchParams({
     page: String(page), limit: String(PER_PAGE),
+    ...(searchQuery.trim() && { search: searchQuery.trim() }),
+    ...(filterStatus !== "all" && { employment_status: filterStatus }),
+    ...(filterStaff && { staff_id: filterStaff }),
     ...(filterEmployer && { employer_id: filterEmployer }),
     ...(filterProvider && { provider_id: filterProvider }),
     ...(validFrom && { from: validFrom }),
@@ -97,10 +105,57 @@ export default function Placements() {
   });
 
   const { data: placementsData, isLoading } = useQuery({
-    queryKey: ["placements", filterEmployer, filterProvider, validFrom, validTo, page, PER_PAGE],
+    queryKey: ["placements", searchQuery, filterStatus, filterStaff, filterEmployer, filterProvider, validFrom, validTo, page, PER_PAGE],
     queryFn: () => api.list<Placement>(`/placements?${params}`),
     enabled: canView,
   });
+
+  const { data: usersList = [] } = useQuery<UserRecord[]>({
+    queryKey: ["users-staff-placements"],
+    queryFn: () => api.get("/users"),
+    enabled: canView,
+  });
+  const staffMembers = useMemo(
+    () => usersList.filter((u) => u.role !== "provider").sort((a, b) => (a.name || "").localeCompare(b.name || "")),
+    [usersList]
+  );
+
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const expParams = new URLSearchParams({
+        page: "1", limit: "1000",
+        ...(searchQuery.trim() && { search: searchQuery.trim() }),
+        ...(filterStatus !== "all" && { employment_status: filterStatus }),
+        ...(filterStaff && { staff_id: filterStaff }),
+        ...(filterEmployer && { employer_id: filterEmployer }),
+        ...(filterProvider && { provider_id: filterProvider }),
+        ...(validFrom && { from: validFrom }),
+        ...(validTo && { to: validTo }),
+      });
+      const res = await api.list<Placement>(`/placements?${expParams}`);
+      exportToExcel(
+        res.data ?? [],
+        [
+          { header: "SR #", accessor: (p) => p.candidate_sr_no || "" },
+          { header: "Candidate", accessor: (p) => formatName(p.candidate_name) },
+          { header: "Employment Status", accessor: (p) => p.employment_status || "Placed" },
+          { header: "Job", accessor: (p) => p.job_title || "" },
+          { header: "Employer", accessor: (p) => p.employer_name || "" },
+          { header: "Provider", accessor: (p) => p.provider_name || "" },
+          { header: "Staff", accessor: (p) => p.staff_name || "" },
+          { header: "Start Date", accessor: (p) => p.start_date ? fmtDate(p.start_date) : "" },
+          { header: "End Date", accessor: (p) => p.end_date ? fmtDate(p.end_date) : "" },
+          { header: "Confirmed", accessor: (p) => p.confirmed_by_employer ? "Yes" : "Pending" },
+          { header: "Wage Subsidy Status", accessor: (p) => computeWageSubsidyDisplay({ wage_subsidy: (p as any).wage_subsidy, wagesub_status: p.wagesub_status, start_date: p.start_date }).label },
+        ],
+        "WorkVision_Placements",
+        "Placements"
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const { data: candidatesResult } = useQuery({
     queryKey: ["candidates-select"],
@@ -159,6 +214,7 @@ export default function Placements() {
     | "job_title"
     | "employer_name"
     | "provider_name"
+    | "staff_name"
     | "start_date"
     | "wagesub_status";
 
@@ -239,6 +295,14 @@ export default function Placements() {
           <p className="text-sm text-slate-500 mt-0.5">Track candidate placements and welfare checks</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exporting}
+            className="flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 text-sm font-medium disabled:opacity-50"
+          >
+            <Download size={14} /> {exporting ? "Exporting..." : "Export Excel"}
+          </button>
           {isSuperAdmin && selectedIds.size > 0 && (
             <button
               type="button"
@@ -265,6 +329,48 @@ export default function Placements() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="relative min-w-[200px] flex-1 max-w-xs">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+            placeholder="Search candidate, SR #, job..."
+            className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+          />
+        </div>
+        <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg p-0.5">
+          {[
+            { value: "all", label: "All" },
+            { value: "placed", label: "Placed" },
+            { value: "resigned", label: "Resigned" },
+            { value: "terminated", label: "Terminated" },
+          ].map((st) => (
+            <button
+              key={st.value}
+              type="button"
+              onClick={() => { setFilterStatus(st.value); setPage(1); }}
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                filterStatus === st.value
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {st.label}
+            </button>
+          ))}
+        </div>
+        <select
+          value={filterStaff}
+          onChange={(e) => { setFilterStaff(e.target.value); setPage(1); }}
+          aria-label="Filter by staff"
+          className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+        >
+          <option value="">All Staff</option>
+          {staffMembers.map((u) => (
+            <option key={u.id} value={u.id}>{u.name}</option>
+          ))}
+        </select>
         <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
           <span className="text-xs text-slate-400">From</span>
           <input value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }}
@@ -294,7 +400,7 @@ export default function Placements() {
         {hasActiveFilters && (
           <button
             type="button"
-            onClick={() => { setFrom(""); setTo(""); setFilterEmployer(""); setFilterProvider(""); setPage(1); }}
+            onClick={() => { setSearchQuery(""); setFilterStatus("all"); setFilterStaff(""); setFrom(""); setTo(""); setFilterEmployer(""); setFilterProvider(""); setPage(1); }}
             className="flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors"
           >
             <X size={13} /> Clear Filters
@@ -333,7 +439,7 @@ export default function Placements() {
         perPage={PER_PAGE} onChange={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} label="placements" />
 
       {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
+      <div className="bg-white rounded-xl shadow-sm sticky-table-container">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 border-b select-none">
             <tr>
@@ -421,6 +527,19 @@ export default function Placements() {
                 </div>
               </th>
               <th
+                onClick={() => handleSort("staff_name")}
+                className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 transition-colors whitespace-nowrap"
+              >
+                <div className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Staff</span>
+                  {sortField === "staff_name" ? (
+                    sortDir === "asc" ? <ArrowUp size={13} className="text-[#e88e2e]" /> : <ArrowDown size={13} className="text-[#e88e2e]" />
+                  ) : (
+                    <ArrowUpDown size={12} className="text-slate-400 opacity-60" />
+                  )}
+                </div>
+              </th>
+              <th
                 onClick={() => handleSort("start_date")}
                 className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 transition-colors whitespace-nowrap"
               >
@@ -453,9 +572,9 @@ export default function Placements() {
           </thead>
           <tbody className="divide-y">
             {isLoading ? (
-              <tr><td colSpan={isSuperAdmin ? 11 : 10} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
+              <tr><td colSpan={isSuperAdmin ? 12 : 11} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
             ) : sortedPlacements.length === 0 ? (
-              <tr><td colSpan={isSuperAdmin ? 11 : 10} className="px-4 py-8 text-center text-slate-400">No placements found.</td></tr>
+              <tr><td colSpan={isSuperAdmin ? 12 : 11} className="px-4 py-8 text-center text-slate-400">No placements found.</td></tr>
             ) : (
               sortedPlacements.map((p) => {
                 const wsDisplay = computeWageSubsidyDisplay({
@@ -529,6 +648,7 @@ export default function Placements() {
                     <td className="px-4 py-3 text-slate-700">{p.job_title}</td>
                     <td className="px-4 py-3 text-slate-600">{p.employer_name || "—"}</td>
                     <td className="px-4 py-3 text-slate-600">{p.provider_name || "—"}</td>
+                    <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{p.staff_name || "—"}</td>
                     <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
                       {fmtDate(p.start_date)}
                     </td>

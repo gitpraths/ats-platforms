@@ -9,7 +9,7 @@ employersRouter.use(requireAuth);
 // ── GET /api/employers ───────────────────────────────────
 employersRouter.get("/", requirePermission("employers:view"), async (req, res, next) => {
   try {
-    const { page = 1, limit = 20, search = "", industry = "" } = req.query;
+    const { page = 1, limit = 20, search = "", industry = "", state = "" } = req.query;
     const offset = (Number(page) - 1) * Number(limit);
     const like = `%${search}%`;
 
@@ -21,6 +21,19 @@ employersRouter.get("/", requirePermission("employers:view"), async (req, res, n
       conditions.push(`e.industry ILIKE $${idx}`);
       params.push(`%${industry}%`);
       idx++;
+    }
+
+    if (state && state !== "all") {
+      const st = String(state).trim().toUpperCase();
+      if (st === "VIC") {
+        conditions.push(`(UPPER(TRIM(COALESCE(e.state, ''))) = 'VIC' OR COALESCE(e.address, '') ILIKE '%VIC%' OR COALESCE(e.address, '') ILIKE '%Victoria%' OR COALESCE(e.postcode, '') ~ '^3[0-9]{3}$')`);
+      } else if (st === "NSW") {
+        conditions.push(`(UPPER(TRIM(COALESCE(e.state, ''))) = 'NSW' OR COALESCE(e.address, '') ILIKE '%NSW%' OR COALESCE(e.address, '') ILIKE '%New South Wales%' OR COALESCE(e.postcode, '') ~ '^2[0-9]{3}$')`);
+      } else {
+        conditions.push(`(UPPER(TRIM(COALESCE(e.state, ''))) = $${idx} OR COALESCE(e.address, '') ILIKE $${idx + 1})`);
+        params.push(st, `%${st}%`);
+        idx += 2;
+      }
     }
 
     const where = conditions.join(" AND ");

@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Eye, Edit2, Briefcase, Lock, Trash2 } from "lucide-react";
+import { Plus, Search, Edit2, Briefcase, Lock, Trash2, Download } from "lucide-react";
 import { api } from "../lib/api";
+import { exportToExcel } from "../lib/excelExport";
 import type { Employer } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { usePermissions } from "../hooks/usePermissions";
 import Pagination from "../components/Pagination";
 import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
+import CreateJobDialog from "../components/CreateJobDialog";
 
 export default function Employers() {
   const { user } = useAuth();
@@ -18,19 +20,50 @@ export default function Employers() {
 
   const [search, setSearch] = useState("");
   const [industry, setIndustry] = useState("");
+  const [stateFilter, setStateFilter] = useState("all");
   const [page, setPage] = useState(1);
+  const [jobDialogOpen, setJobDialogOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; label: string } | null>(null);
   const [deleteError, setDeleteError] = useState("");
 
   const { data, isLoading } = useQuery({
-    queryKey: ["employers", search, industry, page],
+    queryKey: ["employers", search, industry, stateFilter, page],
     queryFn: () =>
       api.list<Employer>(
-        `/employers?page=${page}&limit=20&search=${encodeURIComponent(search)}&industry=${encodeURIComponent(industry)}`
+        `/employers?page=${page}&limit=20&search=${encodeURIComponent(search)}&industry=${encodeURIComponent(industry)}${stateFilter !== "all" ? `&state=${encodeURIComponent(stateFilter)}` : ""}`
       ),
     enabled: canView,
   });
+
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const res = await api.list<Employer>(
+        `/employers?page=1&limit=1000&search=${encodeURIComponent(search)}&industry=${encodeURIComponent(industry)}${stateFilter !== "all" ? `&state=${encodeURIComponent(stateFilter)}` : ""}`
+      );
+      exportToExcel(
+        res.data ?? [],
+        [
+          { header: "Company", accessor: (e) => e.name },
+          { header: "Industry", accessor: (e) => e.industry || "" },
+          { header: "State", accessor: (e) => e.state || "" },
+          { header: "Suburb", accessor: (e) => e.suburb || "" },
+          { header: "Contact Name", accessor: (e) => e.contact_name || "" },
+          { header: "Contact Email", accessor: (e) => e.contact_email || "" },
+          { header: "Contact Phone", accessor: (e) => e.contact_phone || "" },
+          { header: "Open Vacancies", accessor: (e) => e.open_jobs_count ?? 0 },
+          { header: "Total Vacancies", accessor: (e) => e.total_jobs_count ?? 0 },
+          { header: "Status", accessor: (e) => (e.is_active ? "Active" : "Inactive") },
+        ],
+        "WorkVision_Employers",
+        "Employers"
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const deactivate = useMutation({
     mutationFn: (id: string) => api.delete(`/employers/${id}`),
@@ -111,6 +144,48 @@ export default function Employers() {
           <p className="text-sm text-slate-500 mt-0.5">Companies that post vacancies</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg p-0.5">
+            {[
+              { value: "all", label: "All" },
+              { value: "VIC", label: "VIC" },
+              { value: "NSW", label: "NSW" },
+            ].map((st) => (
+              <button
+                key={st.value}
+                type="button"
+                onClick={() => { setStateFilter(st.value); setPage(1); }}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition ${
+                  stateFilter === st.value
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+            <select
+              aria-label="Other AU states"
+              value={["all", "VIC", "NSW"].includes(stateFilter) ? "" : stateFilter}
+              onChange={(e) => { setStateFilter(e.target.value || "all"); setPage(1); }}
+              className="text-xs text-slate-600 bg-transparent px-2 py-1 focus:outline-none border-l border-slate-200 ml-0.5"
+            >
+              <option value="">More…</option>
+              <option value="QLD">QLD</option>
+              <option value="WA">WA</option>
+              <option value="SA">SA</option>
+              <option value="TAS">TAS</option>
+              <option value="ACT">ACT</option>
+              <option value="NT">NT</option>
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exporting}
+            className="flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 text-sm font-medium disabled:opacity-50"
+          >
+            <Download size={14} /> {exporting ? "Exporting..." : "Export Excel"}
+          </button>
           {isSuperAdmin && selectedIds.size > 0 && (
             <button
               type="button"
@@ -124,6 +199,15 @@ export default function Employers() {
               className="flex items-center gap-1.5 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 text-sm font-medium"
             >
               <Trash2 size={14} /> Delete Selected ({selectedIds.size})
+            </button>
+          )}
+          {hasPermission("jobs:create") && (
+            <button
+              type="button"
+              onClick={() => setJobDialogOpen(true)}
+              className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 text-sm font-medium"
+            >
+              <Briefcase size={14} /> Add Vacancy
             </button>
           )}
           {hasPermission("employers:create") && (
@@ -161,7 +245,7 @@ export default function Employers() {
         total={total} perPage={20} onChange={setPage} label="employers" />
 
       {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm overflow-x-auto mt-3">
+      <div className="bg-white rounded-xl shadow-sm sticky-table-container mt-3">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 border-b">
             <tr>
@@ -210,7 +294,16 @@ export default function Employers() {
                       {(page - 1) * 20 + idx + 1}
                     </span>
                   </td>
-                  <td className="px-4 py-3 font-medium text-slate-900">{e.name}</td>
+                  <td className="px-4 py-3 font-medium text-slate-900">
+                    <Link to={`/employers/${e.id}`} className="text-slate-900 hover:text-[#e88e2e] hover:underline font-semibold transition-colors">
+                      {e.name}
+                    </Link>
+                    {e.state && (
+                      <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-semibold uppercase">
+                        {e.state}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-slate-600">{e.industry || "—"}</td>
                   <td className="px-4 py-3 text-slate-600">{e.contact_name || "—"}</td>
                   <td className="px-4 py-3">
@@ -230,10 +323,6 @@ export default function Employers() {
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5 justify-end whitespace-nowrap">
-                      <Link to={`/employers/${e.id}`}
-                        className="inline-flex items-center gap-1 text-xs text-slate-500 border rounded px-2 py-1 hover:bg-slate-50 whitespace-nowrap">
-                        <Eye size={12} /> View
-                      </Link>
                       {hasPermission("employers:edit") && (
                         <Link to={`/employers/${e.id}/edit`}
                           className="inline-flex items-center gap-1 text-xs text-slate-600 border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 whitespace-nowrap">
@@ -291,6 +380,7 @@ export default function Employers() {
         onCancel={() => { setDeleteTarget(null); setDeleteError(""); }}
         onConfirm={() => { if (deleteTarget) deletePermanent.mutate(deleteTarget.ids); }}
       />
+      <CreateJobDialog isOpen={jobDialogOpen} onClose={() => setJobDialogOpen(false)} />
       </div>
     </div>
   );

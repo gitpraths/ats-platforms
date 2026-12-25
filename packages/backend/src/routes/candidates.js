@@ -48,6 +48,39 @@ function getDocUpload(candidateId) {
   });
 }
 
+// ── PATCH /api/candidates/bulk-assign ────────────────────
+candidatesRouter.patch("/bulk-assign", requirePermission("candidates:edit"), async (req, res, next) => {
+  try {
+    const { candidate_ids, staff_id } = req.body;
+    if (!Array.isArray(candidate_ids) || candidate_ids.length === 0) {
+      return res.status(400).json({ success: false, error: "candidate_ids array is required" });
+    }
+    const targetStaffId = staff_id || null;
+    const { rowCount } = await pool.query(
+      `UPDATE candidates
+       SET staff_id = $1, updated_at = NOW(), updated_by = $2
+       WHERE id = ANY($3::uuid[])`,
+      [targetStaffId, req.user.id, candidate_ids]
+    );
+    res.json({ success: true, data: { updated: rowCount, staff_id: targetStaffId } });
+  } catch (err) { next(err); }
+});
+
+// ── PATCH /api/candidates/:id/star ───────────────────────
+candidatesRouter.patch("/:id/star", requirePermission("candidates:edit"), async (req, res, next) => {
+  try {
+    const { is_starred } = req.body;
+    const { rows } = await pool.query(
+      is_starred === undefined
+        ? `UPDATE candidates SET is_starred = NOT COALESCE(is_starred, FALSE), updated_at = NOW(), updated_by = $2 WHERE id = $1 RETURNING id, is_starred`
+        : `UPDATE candidates SET is_starred = $3, updated_at = NOW(), updated_by = $2 WHERE id = $1 RETURNING id, is_starred`,
+      is_starred === undefined ? [req.params.id, req.user.id] : [req.params.id, req.user.id, Boolean(is_starred)]
+    );
+    if (!rows[0]) return res.status(404).json({ success: false, error: "Candidate not found" });
+    res.json({ success: true, data: rows[0] });
+  } catch (err) { next(err); }
+});
+
 // ── GET /api/candidates/check-duplicate ─────────────────
 candidatesRouter.get("/check-duplicate", async (req, res, next) => {
   try {
@@ -195,7 +228,37 @@ candidatesRouter.get("/:id", requirePermission("candidates:view"), async (req, r
       [req.params.id]
     );
 
-    res.json({ success: true, data: { ...rows[0], applications: apps, application_history: appHistory } });
+    // Compute most recent activity across profile update, notes, documents, applications
+    const { rows: [recentAct] } = await pool.query(
+      `SELECT ts, label, actor_name FROM (
+         SELECT c.updated_at AS ts, 'Profile updated' AS label, u.name AS actor_name
+           FROM candidates c LEFT JOIN users u ON u.id = c.updated_by WHERE c.id = $1 AND c.updated_at IS NOT NULL
+         UNION ALL
+         SELECT n.created_at AS ts, 'Communication note added' AS label, u.name AS actor_name
+           FROM candidate_notes n LEFT JOIN users u ON u.id = n.created_by WHERE n.candidate_id = $1
+         UNION ALL
+         SELECT d.created_at AS ts, ('Document uploaded: ' || COALESCE(d.file_name, 'file')) AS label, u.name AS actor_name
+           FROM candidate_documents d LEFT JOIN users u ON u.id = d.uploaded_by WHERE d.candidate_id = $1
+         UNION ALL
+         SELECT a.updated_at AS ts, ('Application stage: ' || a.stage) AS label, NULL::text AS actor_name
+           FROM applications a WHERE a.candidate_id = $1 AND a.deleted_at IS NULL
+       ) acts
+       ORDER BY ts DESC NULLS LAST
+       LIMIT 1`,
+      [req.params.id]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        ...rows[0],
+        applications: apps,
+        application_history: appHistory,
+        last_activity_at: recentAct?.ts || rows[0].updated_at || rows[0].created_at,
+        last_activity_label: recentAct?.label || "Profile created",
+        last_activity_by: recentAct?.actor_name || null,
+      },
+    });
   } catch (err) { next(err); }
 });
 

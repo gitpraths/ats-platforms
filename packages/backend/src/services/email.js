@@ -214,8 +214,7 @@ export async function sendVacancyBroadcast({ job, providers, sentByName, appUrl,
                   <h2 style="margin:0 0 14px;font-size:20px;font-weight:700;color:#0f172a;">${job.title}</h2>
                   
                   <table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;line-height:1.9;color:#334155;">
-                    ${job.employer_name ? `<tr><td width="140" style="color:#64748b;font-weight:600;padding:3px 0;">Employer / Client:</td><td style="font-weight:700;color:#0f172a;padding:3px 0;">${job.employer_name}</td></tr>` : ""}
-                    ${location ? `<tr><td style="color:#64748b;font-weight:600;padding:3px 0;">Location:</td><td style="color:#0f172a;padding:3px 0;">${location}</td></tr>` : ""}
+                    ${location ? `<tr><td width="140" style="color:#64748b;font-weight:600;padding:3px 0;">Location:</td><td style="color:#0f172a;padding:3px 0;">${location}</td></tr>` : ""}
                     ${job.industry ? `<tr><td style="color:#64748b;font-weight:600;padding:3px 0;">Industry:</td><td style="color:#0f172a;padding:3px 0;">${job.industry}</td></tr>` : ""}
                     ${job.vacancy_type ? `<tr><td style="color:#64748b;font-weight:600;padding:3px 0;">Work Type:</td><td style="color:#0f172a;padding:3px 0;">${job.vacancy_type.replace(/_/g, " ").toUpperCase()}</td></tr>` : ""}
                     ${job.positions_count ? `<tr><td style="color:#64748b;font-weight:600;padding:3px 0;">Positions Available:</td><td style="color:#0f172a;padding:3px 0;">${job.positions_count}</td></tr>` : ""}
@@ -271,7 +270,7 @@ export async function sendVacancyBroadcast({ job, providers, sentByName, appUrl,
 </html>`;
 
       const effectiveDesc = (customBody !== undefined ? customBody : (job.description || "")).trim();
-      const text = `${subject}\n\nDear ${provider.contact_name || provider.name || "Partner"},\n\nWe have a new open vacancy:\nRole: ${job.title}\n${job.employer_name ? `Employer: ${job.employer_name}\n` : ""}${location ? `Location: ${location}\n` : ""}${payStr ? `Pay: ${payStr}\n` : ""}${complianceList.length ? `Requirements:\n${complianceList.map((c) => `- ${c}`).join("\n")}\n` : ""}${effectiveDesc ? `\nAbout the Role:\n${effectiveDesc}\n` : ""}\nTo submit candidates, reply directly to this email.\n\nSent by ${sentByName} via WorkVision Australia ATS`;
+      const text = `${subject}\n\nDear ${provider.contact_name || provider.name || "Partner"},\n\nWe have a new open vacancy:\nRole: ${job.title}\n${location ? `Location: ${location}\n` : ""}${payStr ? `Pay: ${payStr}\n` : ""}${complianceList.length ? `Requirements:\n${complianceList.map((c) => `- ${c}`).join("\n")}\n` : ""}${effectiveDesc ? `\nAbout the Role:\n${effectiveDesc}\n` : ""}\nTo submit candidates, reply directly to this email.\n\nSent by ${sentByName} via WorkVision Australia ATS`;
 
       try {
         console.log(`[VacancyBroadcast DEBUG] Calling sendEmail to ${provider.email}...`);
@@ -319,8 +318,7 @@ export async function sendMultiVacancyBroadcast({ jobs, providers, sentByName, a
                 <h3 style="margin:4px 0 12px;font-size:19px;font-weight:700;color:#0f172a;">${job.title}</h3>
                 
                 <table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;line-height:1.9;color:#334155;">
-                  ${job.employer_name ? `<tr><td width="140" style="color:#64748b;font-weight:600;padding:3px 0;">Employer / Client:</td><td style="font-weight:700;color:#0f172a;padding:3px 0;">${job.employer_name}</td></tr>` : ""}
-                  ${location ? `<tr><td style="color:#64748b;font-weight:600;padding:3px 0;">Location:</td><td style="color:#0f172a;padding:3px 0;">${location}</td></tr>` : ""}
+                  ${location ? `<tr><td width="140" style="color:#64748b;font-weight:600;padding:3px 0;">Location:</td><td style="color:#0f172a;padding:3px 0;">${location}</td></tr>` : ""}
                   ${job.industry ? `<tr><td style="color:#64748b;font-weight:600;padding:3px 0;">Industry:</td><td style="color:#0f172a;padding:3px 0;">${job.industry}</td></tr>` : ""}
                   ${job.vacancy_type ? `<tr><td style="color:#64748b;font-weight:600;padding:3px 0;">Work Type:</td><td style="color:#0f172a;padding:3px 0;">${job.vacancy_type.replace(/_/g, " ").toUpperCase()}</td></tr>` : ""}
                   ${job.positions_count ? `<tr><td style="color:#64748b;font-weight:600;padding:3px 0;">Positions Available:</td><td style="color:#0f172a;padding:3px 0;">${job.positions_count}</td></tr>` : ""}

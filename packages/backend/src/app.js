@@ -7,6 +7,7 @@ import swaggerJsdoc from "swagger-jsdoc";
 import swaggerUi from "swagger-ui-express";
 import { authRouter }         from "./routes/auth.js";
 import { jobsRouter }         from "./routes/jobs.js";
+import { publicJobsRouter }   from "./routes/public-jobs.js";
 import { candidatesRouter }   from "./routes/candidates.js";
 import { applicationsRouter } from "./routes/applications.js";
 import { usersRouter }        from "./routes/users.js";
@@ -159,6 +160,7 @@ app.use("/uploads", async (req, res, next) => {
 app.get("/api/health", (_req, res) => res.json({ success: true, status: "ok" }));
 
 // ── Routes ────────────────────────────────────────────────────────────────────
+app.use("/api/public/jobs",  publicJobsRouter);
 app.use("/api/auth",         authRouter);
 app.use("/api/jobs",         jobsRouter);
 app.use("/api/candidates",   candidatesRouter);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ExternalLink, Trash2 } from "lucide-react";
+import { ExternalLink, Trash2, Download } from "lucide-react";
+import { exportToExcel } from "../../lib/excelExport";
 import { useCandidateTrainingsList, useTrainingStats } from "../../hooks/useCandidateTrainings";
 import { useTrainings } from "../../hooks/useTrainings";
 import { api } from "../../lib/api";
@@ -220,21 +221,46 @@ export function EnrolmentsTab({
             label="enrolments"
           />
         </div>
-        {isSuperAdmin && selectedIds.size > 0 && (
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
-              setDeleteError("");
-              setDeleteTarget({
-                ids: Array.from(selectedIds),
-                label: `${selectedIds.size} selected training enrolment${selectedIds.size > 1 ? "s" : ""}`,
-              });
+              exportToExcel(
+                rows,
+                [
+                  { header: "SR #", accessor: (r: any) => r.candidate_sr_no || "" },
+                  { header: "Candidate", accessor: (r: any) => r.candidate_name || "" },
+                  { header: "Course / Training", accessor: (r: any) => r.training_name || "" },
+                  { header: "Provider", accessor: (r: any) => r.provider_name || "" },
+                  { header: "Status", accessor: (r: any) => r.status || "" },
+                  { header: "Start Date", accessor: (r: any) => r.start_date ? fmtDate(r.start_date) : "" },
+                  { header: "End Date", accessor: (r: any) => r.end_date ? fmtDate(r.end_date) : "" },
+                  { header: "Notes", accessor: (r: any) => r.notes || "" },
+                ],
+                "WorkVision_Training_Enrolments",
+                "Enrolments"
+              );
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition"
           >
-            <Trash2 size={13} /> Delete Selected ({selectedIds.size})
+            <Download size={13} /> Export Excel
           </button>
-        )}
+          {isSuperAdmin && selectedIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError("");
+                setDeleteTarget({
+                  ids: Array.from(selectedIds),
+                  label: `${selectedIds.size} selected training enrolment${selectedIds.size > 1 ? "s" : ""}`,
+                });
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold transition"
+            >
+              <Trash2 size={13} /> Delete Selected ({selectedIds.size})
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Table */}
