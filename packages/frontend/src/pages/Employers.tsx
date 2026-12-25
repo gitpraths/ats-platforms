@@ -351,17 +351,6 @@ export default function Employers() {
                           Deactivate
                         </button>
                       )}
-                      {isSuperAdmin && (
-                        <button
-                          onClick={() => {
-                            setDeleteError("");
-                            setDeleteTarget({ ids: [e.id], label: `employer "${e.name}"` });
-                          }}
-                          className="inline-flex items-center gap-1 text-xs text-red-600 border border-red-200 rounded px-2 py-1 hover:bg-red-50 whitespace-nowrap"
-                        >
-                          <Trash2 size={12} /> Delete
-                        </button>
-                      )}
                     </div>
                   </td>
                 </tr>
