@@ -1045,12 +1045,22 @@ export default function Candidates() {
                             <InfoTooltip row={row} />
                           </div>
 
-                          {/* Line 2: Pipeline Stage + Intention Badge */}
+                          {/* Line 2: Pipeline Stage + Assigned Staff Pill + Intention Badge */}
                           <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                             <div className="flex items-center gap-1">
                               <span className={`inline-block w-1.5 h-1.5 rounded-full ${stage.bg}`} />
                               <span className={`text-[11px] font-medium ${stage.color}`}>{stage.label}</span>
                             </div>
+
+                            {row.staff_name && (
+                              <span
+                                title={`Assigned Staff: ${row.staff_name}`}
+                                className="inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 max-w-[110px] truncate"
+                              >
+                                <User size={9} className="text-slate-400 flex-shrink-0" />
+                                <span className="truncate">{row.staff_name}</span>
+                              </span>
+                            )}
 
                             {row.intention_to_work === "not_suitable" && (
                               <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-red-100 text-red-600 border border-red-200">
