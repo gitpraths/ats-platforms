@@ -287,158 +287,147 @@ export default function Placements() {
   }
 
   return (
-    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-3 sm:p-4 flex flex-col overflow-hidden">
-      <div className="w-full max-w-7xl xl:max-w-[1440px] mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-4 sm:p-5 flex flex-col min-h-0 overflow-hidden gap-3">
-        <div className="flex-none space-y-3">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Placements</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Track candidate placements and welfare checks</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            disabled={exporting}
-            className="flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 text-sm font-medium disabled:opacity-50"
-          >
-            <Download size={14} /> {exporting ? "Exporting..." : "Export Excel"}
-          </button>
-          {isSuperAdmin && selectedIds.size > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setDeleteError("");
-                setDeleteTarget({
-                  ids: Array.from(selectedIds),
-                  label: `${selectedIds.size} selected placement${selectedIds.size > 1 ? "s" : ""}`,
-                });
-              }}
-              className="flex items-center gap-1.5 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 text-sm font-medium"
-            >
-              <Trash2 size={14} /> Delete Selected ({selectedIds.size})
-            </button>
-          )}
-          {canCreate && (
-            <button onClick={() => setShowCreate(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg hover:bg-[#d07d20] text-sm font-medium">
-              <Plus size={15} /> New Placement
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="relative min-w-[200px] flex-1 max-w-xs">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
-            placeholder="Search candidate, SR #, job..."
-            className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
-          />
-        </div>
-        <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg p-0.5">
-          {[
-            { value: "all", label: "All" },
-            { value: "placed", label: "Placed" },
-            { value: "resigned", label: "Resigned" },
-            { value: "terminated", label: "Terminated" },
-          ].map((st) => (
-            <button
-              key={st.value}
-              type="button"
-              onClick={() => { setFilterStatus(st.value); setPage(1); }}
-              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
-                filterStatus === st.value
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {st.label}
-            </button>
-          ))}
-        </div>
-        <select
-          value={filterStaff}
-          onChange={(e) => { setFilterStaff(e.target.value); setPage(1); }}
-          aria-label="Filter by staff"
-          className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
-        >
-          <option value="">All Staff</option>
-          {staffMembers.map((u) => (
-            <option key={u.id} value={u.id}>{u.name}</option>
-          ))}
-        </select>
-        <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
-          <span className="text-xs text-slate-400">From</span>
-          <input value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }}
-            type="date" aria-label="Start date from"
-            className="text-sm text-slate-700 bg-transparent focus:outline-none" />
-        </div>
-        <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
-          <span className="text-xs text-slate-400">To</span>
-          <input value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }}
-            type="date" aria-label="Start date to"
-            className="text-sm text-slate-700 bg-transparent focus:outline-none" />
-        </div>
-        <SearchableSelect
-          options={employers.map((e) => ({ value: e.id, label: e.name }))}
-          value={filterEmployer}
-          onChange={(v) => { setFilterEmployer(v); setPage(1); }}
-          allLabel="All Employers"
-          placeholder="Search employer..."
-        />
-        <SearchableSelect
-          options={providers.map((p) => ({ value: p.id, label: p.name }))}
-          value={filterProvider}
-          onChange={(v) => { setFilterProvider(v); setPage(1); }}
-          allLabel="All Providers"
-          placeholder="Search provider..."
-        />
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={() => { setSearchQuery(""); setFilterStatus("all"); setFilterStaff(""); setFrom(""); setTo(""); setFilterEmployer(""); setFilterProvider(""); setPage(1); }}
-            className="flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors"
-          >
-            <X size={13} /> Clear Filters
-          </button>
-        )}
-      </div>
-
-      {/* ── Pagination toolbar ── */}
-      <div className="flex items-center justify-between mb-2">
-        <p className="text-xs text-slate-500">
-          {isLoading ? "Loading…" : (
-            <>
-              <span className="font-semibold text-slate-700">{placementTotal}</span> placement{placementTotal !== 1 ? "s" : ""}
-              {placementPages > 1 && (
-                <span className="ml-1 text-slate-400">— page {page} of {placementPages}</span>
+    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-2.5 sm:p-3 flex flex-col overflow-hidden">
+      <div className="w-full max-w-7xl xl:max-w-[1440px] mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-3 sm:p-4 flex flex-col min-h-0 overflow-hidden gap-2">
+        <div className="flex-none space-y-2">
+          {/* Row 1: Compact Title + Status Pills + Actions */}
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-3 flex-wrap">
+              <h1 className="text-xl font-semibold text-slate-900 tracking-tight">
+                Placements
+                <span className="ml-1.5 text-sm font-normal text-slate-400">({placementTotal})</span>
+              </h1>
+              <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg p-0.5">
+                {[
+                  { value: "all", label: "All" },
+                  { value: "placed", label: "Placed" },
+                  { value: "resigned", label: "Resigned" },
+                  { value: "terminated", label: "Terminated" },
+                ].map((st) => (
+                  <button
+                    key={st.value}
+                    type="button"
+                    onClick={() => { setFilterStatus(st.value); setPage(1); }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                      filterStatus === st.value
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={exporting}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 text-xs font-medium disabled:opacity-50"
+              >
+                <Download size={13} /> {exporting ? "Exporting..." : "Export Excel"}
+              </button>
+              {isSuperAdmin && selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteError("");
+                    setDeleteTarget({
+                      ids: Array.from(selectedIds),
+                      label: `${selectedIds.size} selected placement${selectedIds.size > 1 ? "s" : ""}`,
+                    });
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-lg hover:bg-red-700 text-xs font-medium"
+                >
+                  <Trash2 size={13} /> Delete Selected ({selectedIds.size})
+                </button>
               )}
-            </>
-          )}
-        </p>
-        <div className="flex items-center gap-2">
-          <label className="text-xs text-slate-500">Show</label>
-          <select
-            value={perPage}
-            onChange={(e) => { setPerPage(Number(e.target.value)); setPage(1); }}
-            className="border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#e88e2e] bg-white"
-          >
-            {[20, 50, 100].map((n) => (
-              <option key={n} value={n}>{n} per page</option>
-            ))}
-          </select>
-        </div>
-      </div>
+              {canCreate && (
+                <button onClick={() => setShowCreate(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[#e88e2e] text-white rounded-lg hover:bg-[#d07d20] text-xs font-medium">
+                  <Plus size={14} /> New Placement
+                </button>
+              )}
+            </div>
+          </div>
 
-      {/* Top pagination */}
-      <Pagination page={page} totalPages={placementPages} total={placementTotal}
-        perPage={PER_PAGE} onChange={(p) => { setPage(p); }} label="placements" />
-      </div>
+          {/* Row 2: Compact Filters + Per Page + Pagination */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-44 sm:w-52">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+                placeholder="Search candidate, SR #, job..."
+                className="w-full pl-8 pr-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+              />
+            </div>
+            <select
+              value={filterStaff}
+              onChange={(e) => { setFilterStaff(e.target.value); setPage(1); }}
+              aria-label="Filter by staff"
+              className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+            >
+              <option value="">All Staff</option>
+              {staffMembers.map((u) => (
+                <option key={u.id} value={u.id}>{u.name}</option>
+              ))}
+            </select>
+            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1">
+              <span className="text-[11px] text-slate-400">From</span>
+              <input value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }}
+                type="date" aria-label="Start date from"
+                className="text-xs text-slate-700 bg-transparent focus:outline-none" />
+            </div>
+            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1">
+              <span className="text-[11px] text-slate-400">To</span>
+              <input value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }}
+                type="date" aria-label="Start date to"
+                className="text-xs text-slate-700 bg-transparent focus:outline-none" />
+            </div>
+            <SearchableSelect
+              options={employers.map((e) => ({ value: e.id, label: e.name }))}
+              value={filterEmployer}
+              onChange={(v) => { setFilterEmployer(v); setPage(1); }}
+              allLabel="All Employers"
+              placeholder="Search employer..."
+            />
+            <SearchableSelect
+              options={providers.map((p) => ({ value: p.id, label: p.name }))}
+              value={filterProvider}
+              onChange={(v) => { setFilterProvider(v); setPage(1); }}
+              allLabel="All Providers"
+              placeholder="Search provider..."
+            />
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => { setSearchQuery(""); setFilterStatus("all"); setFilterStaff(""); setFrom(""); setTo(""); setFilterEmployer(""); setFilterProvider(""); setPage(1); }}
+                className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors"
+              >
+                <X size={12} /> Clear
+              </button>
+            )}
+            <div className="ml-auto flex items-center gap-2">
+              <select
+                value={perPage}
+                onChange={(e) => { setPerPage(Number(e.target.value)); setPage(1); }}
+                aria-label="Rows per page"
+                className="border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#e88e2e] bg-white"
+              >
+                {[20, 50, 100].map((n) => (
+                  <option key={n} value={n}>{n}/page</option>
+                ))}
+              </select>
+              <div className="scale-90 origin-right">
+                <Pagination page={page} totalPages={placementPages} total={placementTotal}
+                  perPage={PER_PAGE} onChange={(p) => { setPage(p); }} label="placements" />
+              </div>
+            </div>
+          </div>
+        </div>
 
       {/* Table */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 sticky-table-container flex-1 min-h-0">
@@ -719,11 +708,6 @@ export default function Placements() {
             )}
           </tbody>
         </table>
-      </div>
-
-      <div className="flex-none">
-        <Pagination page={page} totalPages={placementPages} total={placementTotal}
-          perPage={PER_PAGE} onChange={(p) => { setPage(p); }} label="placements" />
       </div>
 
       {invoicingPlacement && (
