@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ExternalLink, Trash2, Download, Mail } from "lucide-react";
+import { ExternalLink, Trash2, Download, Mail, Search, X } from "lucide-react";
 import { exportToExcel } from "../../lib/excelExport";
 import { TrainingReminderModal } from "./TrainingReminderModal";
 import { useCandidateTrainingsList, useTrainingStats } from "../../hooks/useCandidateTrainings";
@@ -75,13 +75,20 @@ export function EnrolmentsTab({
     onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete enrolment"),
   });
 
-  // ─── Filter state ─────────────────────────────────────────────
+  // ─── Draft filter inputs + Applied filter state ───────────────
   const [statuses, setStatuses] = useState<TrainingStatus[]>([]);
   const [trainingId, setTrainingId] = useState<string>("");
   const [providerId, setProviderId] = useState<string>("");
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
   const [search, setSearch] = useState<string>("");
+  const [applied, setApplied] = useState({
+    trainingId: "",
+    providerId: "",
+    dateFrom: "",
+    dateTo: "",
+    search: "",
+  });
   const [page, setPage] = useState<number>(1);
   const [invoicingEnrolment, setInvoicingEnrolment] = useState<(CandidateTraining & { candidate_name: string }) | null>(null);
   const [editingEnrolment, setEditingEnrolment] = useState<CandidateTraining | null>(null);
@@ -90,12 +97,31 @@ export function EnrolmentsTab({
   // Apply prefilter from Cohort enrol "View enrolments" handoff
   useEffect(() => {
     if (!prefilter) return;
-    if (prefilter.training_id) setTrainingId(prefilter.training_id);
-    if (prefilter.date_from)   setDateFrom(prefilter.date_from);
+    const nextTraining = prefilter.training_id ?? "";
+    const nextFrom = prefilter.date_from ?? "";
+    if (prefilter.training_id) setTrainingId(nextTraining);
+    if (prefilter.date_from)   setDateFrom(nextFrom);
     if (prefilter.status)      setStatuses(prefilter.status);
+    setApplied((prev) => ({
+      ...prev,
+      ...(prefilter.training_id ? { trainingId: nextTraining } : {}),
+      ...(prefilter.date_from ? { dateFrom: nextFrom } : {}),
+    }));
     setPage(1);
     onPrefilterConsumed();
   }, [prefilter, onPrefilterConsumed]);
+
+  function handleApplyFilters(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    setApplied({
+      trainingId,
+      providerId,
+      dateFrom,
+      dateTo,
+      search: search.trim(),
+    });
+    setPage(1);
+  }
 
   // ─── Catalogue + provider options for the comboboxes ──────────
   const { data: catalogueResult } = useTrainings({ isActive: true, limit: 200 });
@@ -111,14 +137,14 @@ export function EnrolmentsTab({
   // ─── Server queries ───────────────────────────────────────────
   const filters = useMemo(() => ({
     status: statuses.length ? statuses : undefined,
-    training_id: trainingId || undefined,
-    provider_id: providerId || undefined,
-    date_from: dateFrom || undefined,
-    date_to: dateTo || undefined,
-    search: search.trim() || undefined,
+    training_id: applied.trainingId || undefined,
+    provider_id: applied.providerId || undefined,
+    date_from: applied.dateFrom || undefined,
+    date_to: applied.dateTo || undefined,
+    search: applied.search || undefined,
     page,
     limit: 25,
-  }), [statuses, trainingId, providerId, dateFrom, dateTo, search, page]);
+  }), [statuses, applied, page]);
 
   const { data: listResult, isLoading } = useCandidateTrainingsList(filters);
   const { data: stats } = useTrainingStats({
@@ -139,11 +165,14 @@ export function EnrolmentsTab({
 
   function clearAll() {
     setStatuses([]); setTrainingId(""); setProviderId("");
-    setDateFrom(""); setDateTo(""); setSearch(""); setPage(1);
+    setDateFrom(""); setDateTo(""); setSearch("");
+    setApplied({ trainingId: "", providerId: "", dateFrom: "", dateTo: "", search: "" });
+    setPage(1);
   }
 
   const hasActiveFilters =
-    statuses.length || trainingId || providerId || dateFrom || dateTo || search.trim();
+    Boolean(statuses.length || trainingId || providerId || dateFrom || dateTo || search.trim() ||
+    applied.trainingId || applied.providerId || applied.dateFrom || applied.dateTo || applied.search);
 
   const totalAllStatuses =
     (stats?.enrolled ?? 0) +
@@ -187,28 +216,67 @@ export function EnrolmentsTab({
           })}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-          <select value={trainingId} onChange={(e) => { setTrainingId(e.target.value); setPage(1); }} className="border border-slate-200 rounded-lg px-3 py-2 text-sm">
+        <form onSubmit={handleApplyFilters} className="flex flex-wrap items-center gap-2">
+          <select
+            value={trainingId}
+            onChange={(e) => setTrainingId(e.target.value)}
+            aria-label="Filter by course"
+            className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30 min-w-[160px]"
+          >
             <option value="">All courses</option>
             {trainings.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
-          <select value={providerId} onChange={(e) => { setProviderId(e.target.value); setPage(1); }} className="border border-slate-200 rounded-lg px-3 py-2 text-sm">
+          <select
+            value={providerId}
+            onChange={(e) => setProviderId(e.target.value)}
+            aria-label="Filter by provider"
+            className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30 min-w-[160px]"
+          >
             <option value="">All providers</option>
             {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }} className="border border-slate-200 rounded-lg px-3 py-2 text-sm" placeholder="From" />
-          <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }} className="border border-slate-200 rounded-lg px-3 py-2 text-sm" placeholder="To" />
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1">
+            <span className="text-[11px] font-medium text-slate-400">From</span>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              aria-label="Start date from"
+              className="text-xs text-slate-700 bg-transparent focus:outline-none cursor-pointer"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1">
+            <span className="text-[11px] font-medium text-slate-400">To</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              aria-label="Start date to"
+              className="text-xs text-slate-700 bg-transparent focus:outline-none cursor-pointer"
+            />
+          </div>
           <input
             value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Search candidate name..."
-            className="border border-slate-200 rounded-lg px-3 py-2 text-sm"
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search candidate name or SR #..."
+            className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30 flex-1 min-w-[180px]"
           />
-        </div>
-
-        {hasActiveFilters ? (
-          <button onClick={clearAll} className="text-xs text-slate-500 hover:underline">Clear filters</button>
-        ) : null}
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#e88e2e] hover:bg-[#d07d20] text-white rounded-lg text-xs font-semibold transition shadow-xs"
+          >
+            <Search size={13} /> Search
+          </button>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAll}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition"
+            >
+              <X size={12} /> Clear
+            </button>
+          )}
+        </form>
       </div>
 
       {/* Top Pagination + Super Admin Bulk Delete */}
