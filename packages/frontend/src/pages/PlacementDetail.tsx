@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CheckCircle, Clock, AlertTriangle, Mail, Check, Pencil } from "lucide-react";
+import { ArrowLeft, CheckCircle, Clock, AlertTriangle, Mail, Check, Pencil, Trash2 } from "lucide-react";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 import { format } from "date-fns";
 import { fmtDate, formatName } from "../lib/utils";
+import { computeWageSubsidyDisplay } from "../lib/wageSubsidy";
 import { api } from "../lib/api";
 import type { Placement, WelfareCheck, WelfareCheckType } from "../types";
 import { useAuth } from "../contexts/AuthContext";
@@ -57,11 +59,23 @@ function WagesubNotes({ value, onSave, isPending }: { value: string; onSave: (v:
 export default function PlacementDetail() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
-  const { hasPermission, isAdmin } = usePermissions();
+  const { hasPermission, isAdmin, isSuperAdmin } = usePermissions();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const canAct = isAdmin || hasPermission("placements:create");
   const canConfirm = isAdmin || hasPermission("placements:confirm");
   const canWelfare = isAdmin || hasPermission("placements:welfare");
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  const deletePlacement = useMutation({
+    mutationFn: () => api.delete(`/placements/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["placements"] });
+      navigate("/placements");
+    },
+    onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete placement"),
+  });
 
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [employerResponse, setEmployerResponse] = useState("");
@@ -212,9 +226,27 @@ export default function PlacementDetail() {
                 <Mail size={14} /> {sendConfirmation.isPending ? "Sending..." : "Send Confirmation Email"}
               </button>
             )}
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => { setDeleteError(""); setConfirmDeleteOpen(true); }}
+                className="flex items-center gap-1.5 px-3 py-2 border border-red-200 text-red-600 rounded-lg text-sm hover:bg-red-50"
+              >
+                <Trash2 size={14} /> Delete
+              </button>
+            )}
           </div>
         )}
       </div>
+
+      <DeleteConfirmDialog
+        open={confirmDeleteOpen}
+        itemLabel={`placement for "${formatName(placement.candidate_name)}"`}
+        isPending={deletePlacement.isPending}
+        error={deleteError}
+        onCancel={() => { setConfirmDeleteOpen(false); setDeleteError(""); }}
+        onConfirm={() => deletePlacement.mutate()}
+      />
 
       {/* Info cards */}
       <div className="grid sm:grid-cols-3 gap-4 mb-6">
@@ -289,195 +321,214 @@ export default function PlacementDetail() {
         </div>
       </div>
 
-      {/* Wage Subsidy Section */}
+      {/* Placement Tracker (Welfare Check Timeline) — moved above Wage Subsidy */}
       <div className="bg-white rounded-xl shadow-sm p-6 mb-6">
-        <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
-          <h2 className="font-semibold text-slate-900 tracking-tight">Wage Subsidy</h2>
-          {canAct && (
-            <div className="flex items-center gap-2">
-              <label className="text-xs text-slate-500 font-medium">Status:</label>
-              <select
-                value={placement.wagesub_status ?? ""}
-                onChange={(e) => updatePlacement.mutate({ wagesub_status: e.target.value || null })}
-                className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#e88e2e]"
-              >
-                <option value="">— Not set —</option>
-                <option value="pending">Pending</option>
-                <option value="agreement_signed">Agreement Signed</option>
-                <option value="in_progress">In Progress</option>
-                <option value="claimed">Claimed</option>
-                <option value="paid">Paid</option>
-                <option value="not_applicable">N/A / Not Eligible</option>
-              </select>
-              {placement.wagesub_status && (
-                <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                  placement.wagesub_status === "pending"     ? "bg-slate-100 text-slate-600 border-slate-300" :
-                  placement.wagesub_status === "approved"    ? "bg-blue-100 text-blue-700 border-blue-300" :
-                  placement.wagesub_status === "in_progress" ? "bg-amber-100 text-amber-700 border-amber-300" :
-                  placement.wagesub_status === "claimed"     ? "bg-purple-100 text-purple-700 border-purple-300" :
-                  placement.wagesub_status === "paid"        ? "bg-green-100 text-green-700 border-green-300" :
-                  "bg-slate-100 text-slate-600 border-slate-300"
+        <h2 className="font-semibold text-slate-900 tracking-tight mb-5">Placement Tracker (Welfare Check Timeline)</h2>
+        {wcs.length === 0 ? (
+          <p className="text-sm text-slate-400">No welfare checks scheduled yet.</p>
+        ) : (
+          <div className="space-y-4">
+            {wcs.map((wc) => {
+              const status = getCheckStatus(wc);
+              return (
+                <div key={wc.id} className={`flex gap-4 p-4 rounded-xl border ${
+                  wc.due_date <= today && !wc.completed_at ? "border-yellow-200 bg-yellow-50/30" : "border-slate-100"
                 }`}>
-                  {placement.wagesub_status === "in_progress" ? "In Progress" :
-                   placement.wagesub_status.charAt(0).toUpperCase() + placement.wagesub_status.slice(1)}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Wage Subsidy Instalments — sequential: 4wk → 13wk → 26wk */}
-        {[
-          { key: "4wk",  weeks: 4,  label: "4-Week Instalment",  prevKey: null           },
-          { key: "13wk", weeks: 13, label: "13-Week Instalment", prevKey: "4wk"          },
-          { key: "26wk", weeks: 26, label: "26-Week Instalment", prevKey: "13wk"         },
-        ].map(({ key, weeks, label, prevKey }) => {
-          const paidAtKey  = `wagesub_${key}_paid_at`  as "wagesub_4wk_paid_at" | "wagesub_13wk_paid_at" | "wagesub_26wk_paid_at";
-          const prevPaidKey = prevKey ? `wagesub_${prevKey}_paid_at` as "wagesub_4wk_paid_at" | "wagesub_13wk_paid_at" | "wagesub_26wk_paid_at" : null;
-
-          const paidAt     = placement[paidAtKey];
-          const prevPaidAt = prevPaidKey ? placement[prevPaidKey] : true; // 4wk has no prev, always unlocked
-
-          const isPaid     = !!paidAt;
-          const isLocked   = !isPaid && !prevPaidAt;  // blocked until previous is marked paid
-
-          const d = new Date(placement.start_date);
-          d.setDate(d.getDate() + weeks * 7);
-          const dueDate  = d.toISOString().split("T")[0];
-          const isOverdue = !isPaid && !isLocked && dueDate <= today;
-
-          return (
-            <div key={key} className={`flex items-center justify-between gap-3 p-3 rounded-xl border mb-3 ${
-              isPaid   ? "border-green-200 bg-green-50/40"  :
-              isLocked ? "border-slate-100 bg-slate-50/50 opacity-60" :
-              isOverdue ? "border-amber-200 bg-amber-50/30" :
-              "border-slate-100"
-            }`}>
-              <div className="flex items-center gap-3 min-w-0">
-                <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${
-                  isPaid ? "bg-green-500" : isLocked ? "bg-slate-200" : isOverdue ? "bg-amber-400" : "bg-slate-300"
-                }`} />
-                <div>
-                  <p className="text-sm font-medium text-slate-800">{label}</p>
-                  <p className="text-xs text-slate-500">
-                    Due: {fmtDate(dueDate)}
-                    {isPaid && (
-                      <span className="ml-2 text-green-600 font-medium">· Paid {fmtDate(paidAt!)}</span>
+                  <div className="flex-shrink-0 mt-0.5">{getCheckIcon(wc)}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-medium text-slate-900 text-sm">{CHECK_LABELS[wc.check_type as WelfareCheckType]}</p>
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${status.cls}`}>{status.label}</span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">Due: {fmtDate(wc.due_date)}</p>
+                    {wc.completed_at && (
+                      <p className="text-xs text-green-600 mt-0.5">
+                        Completed: {fmtDate(wc.completed_at)}
+                      </p>
                     )}
-                    {isLocked && (
-                      <span className="ml-2 text-slate-400 italic">
-                        · Complete {prevKey === "4wk" ? "4-Week" : "13-Week"} instalment first
+                    {wc.employer_response && (
+                      <p className="text-sm text-slate-700 mt-2 italic">"{wc.employer_response}"</p>
+                    )}
+                    {wc.email_sent_at && (
+                      <p className="text-xs text-slate-400 mt-1">
+                        Email sent {fmtDate(wc.email_sent_at)}
+                      </p>
+                    )}
+                  </div>
+                  {canWelfare && (
+                    <div className="flex-shrink-0 flex flex-col gap-2">
+                      {!wc.email_sent_at && !wc.completed_at && (
+                        <button onClick={() => sendWelfareEmail.mutate(wc.id)}
+                          disabled={sendWelfareEmail.isPending}
+                          className="flex items-center gap-1 text-xs text-slate-600 border border-slate-200 rounded px-2 py-1 hover:bg-slate-50">
+                          <Mail size={11} /> Send Email
+                        </button>
+                      )}
+                      {!wc.completed_at && (
+                        <button onClick={() => { setCompleteId(wc.id); setEmployerResponse(""); }}
+                          className="flex items-center gap-1 text-xs text-green-700 border border-green-200 rounded px-2 py-1 hover:bg-green-50">
+                          <Check size={11} /> Mark Complete
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Wage Subsidy Section — moved below Placement Tracker */}
+      {(() => {
+        const wsDisplay = computeWageSubsidyDisplay({
+          wage_subsidy: (placement as any).wage_subsidy,
+          wagesub_status: placement.wagesub_status,
+          start_date: placement.start_date,
+        });
+        return (
+          <div className="bg-white rounded-xl shadow-sm p-6 mb-6">
+            <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+              <div>
+                <h2 className="font-semibold text-slate-900 tracking-tight">Wage Subsidy</h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Per-placement eligibility only — changing this does not remove the candidate&apos;s eligibility for future placements.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {canAct && (
+                  <>
+                    <label className="text-xs text-slate-500 font-medium">Status:</label>
+                    <select
+                      value={placement.wagesub_status ?? ""}
+                      onChange={(e) => updatePlacement.mutate({ wagesub_status: e.target.value || null })}
+                      className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#e88e2e]"
+                    >
+                      <option value="">— Auto (28-day window) —</option>
+                      <option value="pending">Pending</option>
+                      <option value="agreement_signed">Agreement Signed</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="claimed">Claimed</option>
+                      <option value="paid">Paid</option>
+                      <option value="no_longer_eligible">No Longer Eligible</option>
+                      <option value="not_applicable">Not Eligible / NA</option>
+                    </select>
+                  </>
+                )}
+                <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${wsDisplay.badgeClass}`}>
+                  {wsDisplay.label}
+                </span>
+              </div>
+            </div>
+
+            {!wsDisplay.showInstalments ? (
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-600 mb-3">
+                {wsDisplay.label === "NA"
+                  ? "No Wage Subsidy is selected on this candidate's profile (NA). No instalment payments apply."
+                  : `Wage Subsidy is marked "${wsDisplay.label}" for this placement — no 4-week, 13-week, or 26-week payments are due. You can override the status above if needed.`}
+              </div>
+            ) : (
+              /* Wage Subsidy Instalments — sequential: 4wk → 13wk → 26wk */
+              [
+                { key: "4wk",  weeks: 4,  label: "4-Week Instalment",  prevKey: null           },
+                { key: "13wk", weeks: 13, label: "13-Week Instalment", prevKey: "4wk"          },
+                { key: "26wk", weeks: 26, label: "26-Week Instalment", prevKey: "13wk"         },
+              ].map(({ key, weeks, label, prevKey }) => {
+                const paidAtKey  = `wagesub_${key}_paid_at`  as "wagesub_4wk_paid_at" | "wagesub_13wk_paid_at" | "wagesub_26wk_paid_at";
+                const prevPaidKey = prevKey ? `wagesub_${prevKey}_paid_at` as "wagesub_4wk_paid_at" | "wagesub_13wk_paid_at" | "wagesub_26wk_paid_at" : null;
+
+                const paidAt     = placement[paidAtKey];
+                const prevPaidAt = prevPaidKey ? placement[prevPaidKey] : true;
+
+                const isPaid     = !!paidAt;
+                const isLocked   = !isPaid && !prevPaidAt;
+
+                const d = new Date(placement.start_date);
+                d.setDate(d.getDate() + weeks * 7);
+                const dueDate  = d.toISOString().split("T")[0];
+                const isOverdue = !isPaid && !isLocked && dueDate <= today;
+
+                return (
+                  <div key={key} className={`flex items-center justify-between gap-3 p-3 rounded-xl border mb-3 ${
+                    isPaid   ? "border-green-200 bg-green-50/40"  :
+                    isLocked ? "border-slate-100 bg-slate-50/50 opacity-60" :
+                    isOverdue ? "border-amber-200 bg-amber-50/30" :
+                    "border-slate-100"
+                  }`}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${
+                        isPaid ? "bg-green-500" : isLocked ? "bg-slate-200" : isOverdue ? "bg-amber-400" : "bg-slate-300"
+                      }`} />
+                      <div>
+                        <p className="text-sm font-medium text-slate-800">{label}</p>
+                        <p className="text-xs text-slate-500">
+                          Due: {fmtDate(dueDate)}
+                          {isPaid && (
+                            <span className="ml-2 text-green-600 font-medium">· Paid {fmtDate(paidAt!)}</span>
+                          )}
+                          {isLocked && (
+                            <span className="ml-2 text-slate-400 italic">
+                              · Complete {prevKey === "4wk" ? "4-Week" : "13-Week"} instalment first
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                        isPaid    ? "bg-green-100 text-green-700"  :
+                        isLocked  ? "bg-slate-100 text-slate-400"  :
+                        isOverdue ? "bg-amber-100 text-amber-700"  :
+                        "bg-slate-100 text-slate-500"
+                      }`}>
+                        {isPaid ? "✓ Paid" : isLocked ? "🔒 Locked" : isOverdue ? "Due" : "Upcoming"}
                       </span>
-                    )}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                  isPaid    ? "bg-green-100 text-green-700"  :
-                  isLocked  ? "bg-slate-100 text-slate-400"  :
-                  isOverdue ? "bg-amber-100 text-amber-700"  :
-                  "bg-slate-100 text-slate-500"
-                }`}>
-                  {isPaid ? "✓ Paid" : isLocked ? "🔒 Locked" : isOverdue ? "Due" : "Upcoming"}
-                </span>
-                {canAct && !isPaid && !isLocked && (
-                  <button
-                    onClick={() => {
-                      const body: Record<string, string | null> = {};
-                      body[paidAtKey] = new Date().toISOString().split("T")[0];
-                      updatePlacement.mutate(body);
-                    }}
-                    disabled={updatePlacement.isPending}
-                    className="text-xs px-2 py-1 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
-                  >
-                    Mark Paid
-                  </button>
-                )}
-                {canAct && isPaid && (
-                  <button
-                    onClick={() => {
-                      const body: Record<string, string | null> = {};
-                      body[paidAtKey] = null;
-                      updatePlacement.mutate(body);
-                    }}
-                    disabled={updatePlacement.isPending}
-                    className="text-xs px-2 py-1 border border-slate-200 text-slate-500 rounded hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-
-        {/* Wagesub Notes */}
-        {canAct && (
-          <WagesubNotes
-            value={placement.wagesub_notes ?? ""}
-            onSave={(val) => updatePlacement.mutate({ wagesub_notes: val })}
-            isPending={updatePlacement.isPending}
-          />
-        )}
-        {!canAct && placement.wagesub_notes && (
-          <p className="text-xs text-slate-500 italic mt-2">{placement.wagesub_notes}</p>
-        )}
-      </div>
-
-      {/* Welfare Check Timeline */}
-      <div className="bg-white rounded-xl shadow-sm p-6">
-        <h2 className="font-semibold text-slate-900 tracking-tight mb-5">Welfare Check Timeline</h2>
-        <div className="space-y-4">
-          {wcs.map((wc) => {
-            const status = getCheckStatus(wc);
-            return (
-              <div key={wc.id} className={`flex gap-4 p-4 rounded-xl border ${
-                wc.due_date <= today && !wc.completed_at ? "border-yellow-200 bg-yellow-50/30" : "border-slate-100"
-              }`}>
-                <div className="flex-shrink-0 mt-0.5">{getCheckIcon(wc)}</div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="font-medium text-slate-900 text-sm">{CHECK_LABELS[wc.check_type as WelfareCheckType]}</p>
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${status.cls}`}>{status.label}</span>
+                      {canAct && !isPaid && !isLocked && (
+                        <button
+                          onClick={() => {
+                            const body: Record<string, string | null> = {};
+                            body[paidAtKey] = new Date().toISOString().split("T")[0];
+                            updatePlacement.mutate(body);
+                          }}
+                          disabled={updatePlacement.isPending}
+                          className="text-xs px-2 py-1 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
+                        >
+                          Mark Paid
+                        </button>
+                      )}
+                      {canAct && isPaid && (
+                        <button
+                          onClick={() => {
+                            const body: Record<string, string | null> = {};
+                            body[paidAtKey] = null;
+                            updatePlacement.mutate(body);
+                          }}
+                          disabled={updatePlacement.isPending}
+                          className="text-xs px-2 py-1 border border-slate-200 text-slate-500 rounded hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">Due: {fmtDate(wc.due_date)}</p>
-                  {wc.completed_at && (
-                    <p className="text-xs text-green-600 mt-0.5">
-                      Completed: {fmtDate(wc.completed_at)}
-                    </p>
-                  )}
-                  {wc.employer_response && (
-                    <p className="text-sm text-slate-700 mt-2 italic">"{wc.employer_response}"</p>
-                  )}
-                  {wc.email_sent_at && (
-                    <p className="text-xs text-slate-400 mt-1">
-                      Email sent {fmtDate(wc.email_sent_at)}
-                    </p>
-                  )}
-                </div>
-                {canWelfare && (
-                  <div className="flex-shrink-0 flex flex-col gap-2">
-                    {!wc.email_sent_at && !wc.completed_at && (
-                      <button onClick={() => sendWelfareEmail.mutate(wc.id)}
-                        disabled={sendWelfareEmail.isPending}
-                        className="flex items-center gap-1 text-xs text-slate-600 border border-slate-200 rounded px-2 py-1 hover:bg-slate-50">
-                        <Mail size={11} /> Send Email
-                      </button>
-                    )}
-                    {!wc.completed_at && (
-                      <button onClick={() => { setCompleteId(wc.id); setEmployerResponse(""); }}
-                        className="flex items-center gap-1 text-xs text-green-700 border border-green-200 rounded px-2 py-1 hover:bg-green-50">
-                        <Check size={11} /> Mark Complete
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+                );
+              })
+            )}
+
+            {/* Wagesub Notes */}
+            {canAct && (
+              <WagesubNotes
+                value={placement.wagesub_notes ?? ""}
+                onSave={(val) => updatePlacement.mutate({ wagesub_notes: val })}
+                isPending={updatePlacement.isPending}
+              />
+            )}
+            {!canAct && placement.wagesub_notes && (
+              <p className="text-xs text-slate-500 italic mt-2">{placement.wagesub_notes}</p>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Mark Complete Dialog */}
       {completeId && (

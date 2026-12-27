@@ -7,6 +7,7 @@ import swaggerJsdoc from "swagger-jsdoc";
 import swaggerUi from "swagger-ui-express";
 import { authRouter }         from "./routes/auth.js";
 import { jobsRouter }         from "./routes/jobs.js";
+import { publicJobsRouter }   from "./routes/public-jobs.js";
 import { candidatesRouter }   from "./routes/candidates.js";
 import { applicationsRouter } from "./routes/applications.js";
 import { usersRouter }        from "./routes/users.js";
@@ -26,6 +27,7 @@ import { candidatePoolRouter } from "./routes/candidate-pool.js";
 import { msAuthRouter }        from "./routes/ms-auth.js";
 import { industriesRouter, workTypesRouter, workStatusRouter } from "./routes/master.js";
 import { consultantsRouter }  from "./routes/consultants.js";
+import { notificationsRouter } from "./routes/notifications.js";
 import { getFromR2 }          from "./services/r2Storage.js";
 
 import { errorHandler }       from "./middleware/errorHandler.js";
@@ -159,6 +161,7 @@ app.use("/uploads", async (req, res, next) => {
 app.get("/api/health", (_req, res) => res.json({ success: true, status: "ok" }));
 
 // ── Routes ────────────────────────────────────────────────────────────────────
+app.use("/api/public/jobs",  publicJobsRouter);
 app.use("/api/auth",         authRouter);
 app.use("/api/jobs",         jobsRouter);
 app.use("/api/candidates",   candidatesRouter);
@@ -171,6 +174,7 @@ app.use("/api/session",        sessionRouter);
 app.use("/api/stats",          statsRouter);
 app.use("/api/providers",      providersRouter);
 app.use("/api/consultants",    consultantsRouter);
+app.use("/api/notifications",  notificationsRouter);
 app.use("/api/employers",      employersRouter);
 app.use("/api/placements",     placementsRouter);
 app.use("/api/welfare-checks", welfareChecksRouter);

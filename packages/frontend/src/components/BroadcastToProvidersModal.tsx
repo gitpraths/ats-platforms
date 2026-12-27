@@ -61,9 +61,8 @@ export default function BroadcastToProvidersModal({ jobId, jobTitle, job, onClos
     // Header greeting & context
     parts.push(`We are currently seeking job-ready candidates for the role of ${jobTitle}.`);
 
-    // Overview details
+    // Overview details (privacy: never expose Employer/Client name or contact details to providers)
     const overviewLines: string[] = [];
-    if (job?.employer_name) overviewLines.push(`• Client / Employer: ${job.employer_name}`);
     if (job?.work_location || job?.city) overviewLines.push(`• Location: ${job.work_location || [job.city, job.state].filter(Boolean).join(", ")}`);
     if (job?.industry) overviewLines.push(`• Industry: ${job.industry}`);
     if (job?.vacancy_type) overviewLines.push(`• Work Type: ${job.vacancy_type.replace(/_/g, " ").toUpperCase()}`);
@@ -473,7 +472,6 @@ export default function BroadcastToProvidersModal({ jobId, jobTitle, job, onClos
                       </div>
                     )}
                     <div className="text-[11px] text-slate-500 flex flex-wrap gap-2 pt-1 border-t border-slate-100">
-                      {job?.employer_name && <span>Client: {job.employer_name}</span>}
                       {job?.work_location && <span>Location: {job.work_location}</span>}
                       {payRateStr && <span className="text-orange-600 font-bold">Pay: {payRateStr}</span>}
                     </div>

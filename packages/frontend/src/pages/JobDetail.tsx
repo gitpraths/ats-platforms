@@ -11,6 +11,7 @@ import { fmtDate, fmtDateTime, formatName } from "../lib/utils";
 import { api } from "../lib/api";
 import { useAuth } from "../contexts/AuthContext";
 import { usePermissions } from "../hooks/usePermissions";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 import type { Job, Application, ApplicationStage } from "../types";
 import AssignTalentDialog from "../components/AssignTalentDialog";
 import BroadcastToProvidersModal from "../components/BroadcastToProvidersModal";
@@ -83,7 +84,9 @@ export default function JobDetail() {
   const navigate    = useNavigate();
   const queryClient = useQueryClient();
   const { user }    = useAuth();
-  const { hasPermission, isAdmin } = usePermissions();
+  const { hasPermission, isAdmin, isSuperAdmin } = usePermissions();
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const [assignOpen,     setAssignOpen]     = useState(false);
   const [broadcastOpen,  setBroadcastOpen]  = useState(false);
@@ -260,9 +263,9 @@ export default function JobDetail() {
               >
                 <Edit2 size={15} /> Edit
               </button>
-              {(isAdmin || hasPermission("jobs:delete")) && (
+              {isSuperAdmin && (
                 <button
-                  onClick={() => { if (confirm("Permanently delete this vacancy?")) deleteJob.mutate(); }}
+                  onClick={() => { setDeleteError(""); setConfirmDeleteOpen(true); }}
                   className="flex items-center gap-2 px-4 py-2 border border-red-200 text-red-600 rounded-lg text-sm font-medium hover:bg-red-50 transition-colors"
                 >
                   <Trash2 size={15} /> Delete
@@ -271,6 +274,15 @@ export default function JobDetail() {
             </div>
           )}
         </div>
+
+        <DeleteConfirmDialog
+          open={confirmDeleteOpen}
+          itemLabel={`vacancy "${job.title}"`}
+          isPending={deleteJob.isPending}
+          error={deleteError}
+          onCancel={() => { setConfirmDeleteOpen(false); setDeleteError(""); }}
+          onConfirm={() => deleteJob.mutate()}
+        />
 
         {/* Compliance tags */}
         {hasCompliance && (
@@ -294,14 +306,27 @@ export default function JobDetail() {
         {/* ── Left: Description + Applications ── */}
         <div className="lg:col-span-3 space-y-5">
 
-          {/* Description */}
+          {/* Description (rendered with clean bullet formatting) */}
           {job.description && (
             <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
               <div className="flex items-center gap-2 mb-4">
                 <FileText size={16} className="text-slate-400" />
                 <h2 className="font-semibold text-slate-900">Description</h2>
               </div>
-              <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">{job.description}</p>
+              {(() => {
+                const lines = job.description.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+                const hasBullets = lines.some((l) => /^[-•*]\s+/.test(l)) || lines.length > 1;
+                if (!hasBullets) {
+                  return <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">{job.description}</p>;
+                }
+                return (
+                  <ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-700 leading-relaxed">
+                    {lines.map((line, idx) => (
+                      <li key={idx}>{line.replace(/^[-•*]\s+/, "")}</li>
+                    ))}
+                  </ul>
+                );
+              })()}
             </div>
           )}
 

@@ -1,15 +1,17 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
   Plus, Building2, MapPin, Briefcase, ChevronRight, Users,
-  ChevronLeft, ChevronsLeft, ChevronsRight, Send, CheckSquare, Square, Lock
+  ChevronLeft, ChevronsLeft, ChevronsRight, Send, CheckSquare, Square, Lock, Trash2, Search, Download
 } from "lucide-react";
 import { api } from "../lib/api";
+import { exportToExcel } from "../lib/excelExport";
 import type { Job } from "../types";
 import CreateJobDialog from "../components/CreateJobDialog";
 import BroadcastMultiModal from "../components/BroadcastMultiModal";
 import { usePermissions } from "../hooks/usePermissions";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 
 const PER_PAGE = 10;
 
@@ -134,16 +136,81 @@ function Pagination({
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function Jobs() {
-  const { hasPermission } = usePermissions();
+  const { hasPermission, isSuperAdmin } = usePermissions();
+  const queryClient = useQueryClient();
   const canView = hasPermission("jobs:view");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [page, setPage] = useState(1);
+  const [stateFilter, setStateFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("active");
+  const [industryFilter, setIndustryFilter] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [selectedJobIds, setSelectedJobIds] = useState<Set<string>>(new Set());
   const [multiBroadcastOpen, setMultiBroadcastOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; label: string } | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+
+  const { data: industriesData } = useQuery({
+    queryKey: ["master-industries"],
+    queryFn: () => api.get<{ id: string; name: string }[]>("/master/industries"),
+    enabled: canView,
+  });
+  const industries = Array.isArray(industriesData) ? industriesData : [];
+
+  function buildJobsQuery(limitNum: number, pageNum: number) {
+    const qs = new URLSearchParams({ page: String(pageNum), limit: String(limitNum) });
+    if (statusFilter && statusFilter !== "all") qs.set("status", statusFilter);
+    if (stateFilter && stateFilter !== "all") qs.set("state", stateFilter);
+    if (industryFilter) qs.set("industry", industryFilter);
+    if (searchQuery.trim()) qs.set("search", searchQuery.trim());
+    return `/jobs?${qs.toString()}`;
+  }
+
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const res = await api.list<Job>(buildJobsQuery(1000, 1));
+      exportToExcel(
+        res.data ?? [],
+        [
+          { header: "Vacancy #", accessor: (j) => j.job_number ? `VAC-${String(j.job_number).padStart(3, "0")}` : "" },
+          { header: "Title", accessor: (j) => j.title },
+          { header: "Employer", accessor: (j) => j.employer_name || "" },
+          { header: "Industry", accessor: (j) => j.industry || "" },
+          { header: "Location", accessor: (j) => j.work_location || [j.city, j.state].filter(Boolean).join(", ") },
+          { header: "Work Type", accessor: (j) => j.vacancy_type ? (WORK_TYPE_LABEL[j.vacancy_type] ?? j.vacancy_type) : "" },
+          { header: "Pay Rate", accessor: (j) => formatPayRate(j) || "" },
+          { header: "Positions", accessor: (j) => j.positions_count ?? 1 },
+          { header: "Applicants", accessor: (j) => j.application_count ?? 0 },
+          { header: "Status", accessor: (j) => STATUS_LABEL[j.status] ?? j.status },
+        ],
+        "WorkVision_Vacancies",
+        "Vacancies"
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const deleteJobs = useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) {
+        await api.delete(`/jobs/${id}`);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      setSelectedJobIds(new Set());
+      setDeleteTarget(null);
+      setDeleteError("");
+    },
+    onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete vacancy"),
+  });
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ["jobs", page],
-    queryFn:  () => api.list<Job>(`/jobs?page=${page}&limit=${PER_PAGE}`),
+    queryKey: ["jobs", page, stateFilter, statusFilter, industryFilter, searchQuery],
+    queryFn:  () => api.list<Job>(buildJobsQuery(PER_PAGE, page)),
     enabled:  canView,
   });
   
@@ -224,10 +291,11 @@ export default function Jobs() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] px-4 py-4 sm:px-6 sm:py-5">
-      <div className="max-w-7xl mx-auto border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-6 space-y-5">
+    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-3 sm:p-4 flex flex-col overflow-hidden">
+      <div className="w-full max-w-7xl mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-4 sm:p-5 flex flex-col min-h-0 overflow-hidden gap-3">
+        <div className="flex-none space-y-3">
         {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Vacancies</h1>
           {selectedJobIds.size > 0 && (
@@ -237,6 +305,14 @@ export default function Jobs() {
           )}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exporting}
+            className="flex items-center gap-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
+          >
+            <Download size={14} /> {exporting ? "Exporting..." : "Export Excel"}
+          </button>
           {/* Broadcast to Providers Button (Blue/Dark) */}
           <button
             onClick={() => setMultiBroadcastOpen(true)}
@@ -247,6 +323,21 @@ export default function Jobs() {
             <Send size={15} className="text-[#e88e2e]" />
             Broadcast to Providers {selectedJobIds.size > 0 ? `(${selectedJobIds.size})` : ""}
           </button>
+          {isSuperAdmin && selectedJobIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError("");
+                setDeleteTarget({
+                  ids: Array.from(selectedJobIds),
+                  label: `${selectedJobIds.size} selected vacanc${selectedJobIds.size > 1 ? "ies" : "y"}`,
+                });
+              }}
+              className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              <Trash2 size={14} /> Delete Selected ({selectedJobIds.size})
+            </button>
+          )}
           {hasPermission("jobs:create") && (
             <button onClick={() => setDialogOpen(true)}
               className="flex items-center gap-2 bg-[#e88e2e] hover:bg-[#d07d20] text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
@@ -262,6 +353,91 @@ export default function Jobs() {
         </div>
       </div>
 
+      {/* Filters bar: State, Status (incl. Archived), Industry, Search */}
+      <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-3">
+        <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5">
+          {[
+            { value: "all", label: "All States" },
+            { value: "VIC", label: "VIC" },
+            { value: "NSW", label: "NSW" },
+          ].map((st) => (
+            <button
+              key={st.value}
+              type="button"
+              onClick={() => { setStateFilter(st.value); setPage(1); }}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition ${
+                stateFilter === st.value
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {st.label}
+            </button>
+          ))}
+          <select
+            aria-label="Other AU states"
+            value={["all", "VIC", "NSW"].includes(stateFilter) ? "" : stateFilter}
+            onChange={(e) => { setStateFilter(e.target.value || "all"); setPage(1); }}
+            className="text-xs text-slate-600 bg-transparent px-2 py-1 focus:outline-none border-l border-slate-200 ml-0.5"
+          >
+            <option value="">More…</option>
+            <option value="QLD">QLD</option>
+            <option value="WA">WA</option>
+            <option value="SA">SA</option>
+            <option value="TAS">TAS</option>
+            <option value="ACT">ACT</option>
+            <option value="NT">NT</option>
+          </select>
+        </div>
+
+        <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5">
+          {[
+            { value: "active", label: "Active" },
+            { value: "published", label: "Open" },
+            { value: "draft", label: "Draft" },
+            { value: "archived", label: "Archived" },
+            { value: "all", label: "All" },
+          ].map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => { setStatusFilter(tab.value); setPage(1); }}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition ${
+                statusFilter === tab.value
+                  ? "bg-[#e88e2e] text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <select
+          value={industryFilter}
+          onChange={(e) => { setIndustryFilter(e.target.value); setPage(1); }}
+          className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+        >
+          <option value="">All Industries</option>
+          {industries.map((ind) => (
+            <option key={ind.id} value={ind.name}>{ind.name}</option>
+          ))}
+        </select>
+
+        <div className="relative flex-1 min-w-[200px]">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+            placeholder="Search by VAC-#, title, industry, location, employer..."
+            className="w-full pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+          />
+        </div>
+      </div>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto pr-1">
       {isLoading ? (
         <p className="text-slate-500">Loading...</p>
       ) : jobs.length === 0 ? (
@@ -337,11 +513,18 @@ export default function Jobs() {
 
                   {/* Vacancy Card Body (Clickable to detail page) */}
                   <Link to={`/jobs/${job.id}`} className="flex-1 p-5 block">
-                    {/* Row 1: Title + Status */}
+                    {/* Row 1: Vacancy # + Title + Status */}
                     <div className="flex items-start justify-between gap-4 mb-2">
-                      <h2 className="font-semibold text-slate-900 text-lg tracking-tight group-hover:text-[#e88e2e] transition-colors">
-                        {job.title}
-                      </h2>
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        {job.job_number != null && (
+                          <span className="inline-flex items-center bg-slate-100 border border-slate-200 px-2 py-0.5 rounded text-xs font-mono font-bold text-slate-700">
+                            VAC-{String(job.job_number).padStart(3, "0")}
+                          </span>
+                        )}
+                        <h2 className="font-semibold text-slate-900 text-lg tracking-tight group-hover:text-[#e88e2e] transition-colors">
+                          {job.title}
+                        </h2>
+                      </div>
                       <span className={`text-xs px-2.5 py-1 rounded-full font-semibold flex-shrink-0 ${STATUS_STYLE[job.status] ?? "bg-slate-100 text-slate-600"}`}>
                         {STATUS_LABEL[job.status] ?? job.status}
                       </span>
@@ -399,6 +582,21 @@ export default function Jobs() {
                       </div>
                     )}
                   </Link>
+                  {isSuperAdmin && (
+                    <div className="flex items-start p-3 pl-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteError("");
+                          setDeleteTarget({ ids: [job.id], label: `vacancy "${job.title}"` });
+                        }}
+                        title="Delete vacancy (Super Admin)"
+                        className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -409,6 +607,7 @@ export default function Jobs() {
             perPage={PER_PAGE} onChange={goTo} />
         </>
       )}
+      </div>
 
       <CreateJobDialog isOpen={dialogOpen} onClose={() => setDialogOpen(false)} />
 
@@ -422,6 +621,15 @@ export default function Jobs() {
           }}
         />
       )}
+
+      <DeleteConfirmDialog
+        open={!!deleteTarget}
+        itemLabel={deleteTarget?.label ?? ""}
+        isPending={deleteJobs.isPending}
+        error={deleteError}
+        onCancel={() => { setDeleteTarget(null); setDeleteError(""); }}
+        onConfirm={() => { if (deleteTarget) deleteJobs.mutate(deleteTarget.ids); }}
+      />
       </div>
     </div>
   );

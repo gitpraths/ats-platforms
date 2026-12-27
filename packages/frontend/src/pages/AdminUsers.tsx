@@ -8,7 +8,7 @@ import { useAuth } from "../contexts/AuthContext";
 import type { User, UserRole } from "../types";
 import CreateUserDialog from "../components/CreateUserDialog";
 import ResetPasswordModal from "../components/ResetPasswordModal";
-import ManagePermissionsModal from "../components/ManagePermissionsModal";
+import ManagePermissionsModal, { TOTAL_PERMISSIONS_COUNT, SUPER_ADMIN_ONLY_PERMISSIONS } from "../components/ManagePermissionsModal";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "../components/ui/tooltip";
 
 function ActionIconBtn({
@@ -290,15 +290,15 @@ export default function AdminUsers() {
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        {u.role === "super_admin" || u.role === "admin" ? (
+                        {u.role === "super_admin" ? (
                           <Tooltip delayDuration={120}>
                             <TooltipTrigger asChild>
                               <span className="inline-flex items-center gap-1 text-xs text-purple-700 font-medium bg-purple-50 px-2 py-0.5 rounded border border-purple-200 cursor-default">
-                                <ShieldCheck size={12} /> Full Access (26/26)
+                                <ShieldCheck size={12} /> Full Access ({TOTAL_PERMISSIONS_COUNT}/{TOTAL_PERMISSIONS_COUNT})
                               </span>
                             </TooltipTrigger>
                             <TooltipContent side="top" className="text-xs py-1 px-2.5 font-medium shadow-md">
-                              Administrator has unrestricted access (26/26)
+                              Super Admin has unrestricted access ({TOTAL_PERMISSIONS_COUNT}/{TOTAL_PERMISSIONS_COUNT})
                             </TooltipContent>
                           </Tooltip>
                         ) : (
@@ -309,7 +309,9 @@ export default function AdminUsers() {
                                 className="inline-flex items-center gap-1 text-xs text-slate-700 hover:text-blue-600 font-medium bg-slate-100 hover:bg-blue-50 px-2 py-0.5 rounded border border-slate-200 transition-colors"
                               >
                                 <ShieldCheck size={12} className="text-slate-400" />
-                                {Array.isArray(u.permissions) ? u.permissions.length : 0} / 26 granted
+                                {Array.isArray(u.permissions)
+                                  ? u.permissions.filter((p) => !SUPER_ADMIN_ONLY_PERMISSIONS.includes(p)).length
+                                  : 0} / {TOTAL_PERMISSIONS_COUNT} granted
                               </button>
                             </TooltipTrigger>
                             <TooltipContent side="top" className="text-xs py-1 px-2.5 font-medium shadow-md">

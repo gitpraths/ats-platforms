@@ -53,8 +53,9 @@ reportsRouter.get("/providers", async (req, res, next) => {
 // ── GET /api/reports/placements ──────────────────────────
 reportsRouter.get("/placements", async (req, res, next) => {
   try {
-    const { from, to, employer_id, provider_id, staff_id, page = 1, limit = 50 } = req.query;
+    const { from, to, employer_id, provider_id, staff_id, sort = "newest", page = 1, limit = 50 } = req.query;
     const offset = (Number(page) - 1) * Number(limit);
+    const orderDir = String(sort).toLowerCase() === "oldest" ? "ASC" : "DESC";
 
     const conditions = [];
     const params = [];
@@ -81,6 +82,8 @@ reportsRouter.get("/placements", async (req, res, next) => {
          COALESCE(u_staff.name, '—') AS staff_name,
          COALESCE(c.staff_id, c.created_by, p.created_by) AS staff_id,
          p.start_date,
+         p.end_date,
+         p.employment_status,
          p.confirmed_by_employer
        FROM placements p
        JOIN candidates c  ON c.id = p.candidate_id
@@ -89,7 +92,7 @@ reportsRouter.get("/placements", async (req, res, next) => {
        LEFT JOIN providers pr ON pr.id = c.provider_id
        LEFT JOIN users u_staff ON u_staff.id = COALESCE(c.staff_id, c.created_by, p.created_by)
        ${where}
-       ORDER BY p.start_date DESC
+       ORDER BY p.start_date ${orderDir} NULLS LAST, p.created_at ${orderDir}
        LIMIT $${idx} OFFSET $${idx + 1}`,
       [...params, Number(limit), offset]
     );
@@ -105,8 +108,11 @@ reportsRouter.get("/placements", async (req, res, next) => {
       );
       for (const wc of wcs) {
         if (!wcMap[wc.placement_id]) wcMap[wc.placement_id] = {};
+        const dueIso = wc.due_date instanceof Date
+          ? wc.due_date.toISOString().slice(0, 10)
+          : String(wc.due_date || "").slice(0, 10);
         wcMap[wc.placement_id][wc.check_type] = {
-          due_date: wc.due_date,
+          due_date: dueIso,
           completed: !!wc.completed_at,
         };
       }

@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { pool } from "../config/db.js";
-import { requireAuth, requireRole, requirePermission } from "../middleware/auth.js";
+import { requireAuth, requireRole, requirePermission, requireSuperAdmin } from "../middleware/auth.js";
 import { validateJobStatusTransition, toTitleCase } from "../utils/index.js";
 import { sendVacancyBroadcast, sendMultiVacancyBroadcast, sendEmail } from "../services/email.js";
+import { notifyAllStaff } from "../services/notifications.js";
 
 export const jobsRouter = Router();
 jobsRouter.use(requireAuth);
@@ -28,7 +29,7 @@ async function getRecruiters(jobId) {
 // ── GET /api/jobs ─────────────────────────────────────────────────────────────
 jobsRouter.get("/", requirePermission("jobs:view"), async (req, res, next) => {
   try {
-    const { page = 1, limit = 20, status, department_id, location_id, job_type, work_model, team, title } = req.query;
+    const { page = 1, limit = 20, status, department_id, location_id, job_type, work_model, team, title, state, industry, search } = req.query;
     const offset = (Number(page) - 1) * Number(limit);
     const params = [];
     const conditions = [];
@@ -53,6 +54,29 @@ jobsRouter.get("/", requirePermission("jobs:view"), async (req, res, next) => {
     if (work_model)    { params.push(work_model);     conditions.push(`j.work_model = $${params.length}`); }
     if (team)          { params.push(team);           conditions.push(`j.team = $${params.length}`); }
     if (title)         { params.push(`%${title}%`);  conditions.push(`j.title ILIKE $${params.length}`); }
+    if (industry)      { params.push(`%${industry}%`); conditions.push(`j.industry ILIKE $${params.length}`); }
+    if (search) {
+      const s = String(search).trim();
+      const vacMatch = /^VAC-?0*(\d+)$/i.exec(s);
+      if (vacMatch) {
+        params.push(Number(vacMatch[1]));
+        conditions.push(`j.job_number = $${params.length}`);
+      } else {
+        params.push(`%${s}%`);
+        conditions.push(`(j.title ILIKE $${params.length} OR COALESCE(j.industry, '') ILIKE $${params.length} OR COALESCE(j.work_location, '') ILIKE $${params.length} OR COALESCE(e.name, '') ILIKE $${params.length} OR ('VAC-' || LPAD(COALESCE(j.job_number::text, ''), 3, '0')) ILIKE $${params.length})`);
+      }
+    }
+    if (state && state !== "all") {
+      const st = String(state).trim().toUpperCase();
+      if (st === "VIC") {
+        conditions.push(`(j.work_location ILIKE '%VIC%' OR j.work_location ILIKE '%Victoria%' OR l.state = 'VIC' OR UPPER(COALESCE(e.state, '')) = 'VIC' OR l.city ILIKE '%Melbourne%' OR j.work_location ~ '\\m3[0-9]{3}\\M')`);
+      } else if (st === "NSW") {
+        conditions.push(`(j.work_location ILIKE '%NSW%' OR j.work_location ILIKE '%New South Wales%' OR l.state = 'NSW' OR UPPER(COALESCE(e.state, '')) = 'NSW' OR l.city ILIKE '%Sydney%' OR j.work_location ~ '\\m2[0-9]{3}\\M')`);
+      } else {
+        params.push(st, `%${st}%`);
+        conditions.push(`(UPPER(COALESCE(l.state, '')) = $${params.length - 1} OR UPPER(COALESCE(e.state, '')) = $${params.length - 1} OR j.work_location ILIKE $${params.length})`);
+      }
+    }
 
     const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     params.push(Number(limit), offset);
@@ -61,17 +85,20 @@ jobsRouter.get("/", requirePermission("jobs:view"), async (req, res, next) => {
       `SELECT j.*,
               d.name AS department_name,
               l.city, l.state, l.country, l.is_remote,
+              e.name AS employer_name,
+              e.state AS employer_state,
               u.name AS created_by_name,
               u_src.name AS sourced_by_name,
               COUNT(DISTINCT a.id)::int AS application_count
        FROM jobs j
        LEFT JOIN departments d  ON j.department_id = d.id
        LEFT JOIN locations   l  ON j.location_id   = l.id
+       LEFT JOIN employers   e  ON j.employer_id   = e.id
        LEFT JOIN users       u  ON j.created_by    = u.id
        LEFT JOIN users   u_src  ON j.sourced_by_user_id = u_src.id
-       LEFT JOIN applications a ON a.job_id        = j.id
+       LEFT JOIN applications a ON a.job_id        = j.id AND a.deleted_at IS NULL
        ${where}
-       GROUP BY j.id, d.name, l.city, l.state, l.country, l.is_remote, u.name, u_src.name
+       GROUP BY j.id, d.name, l.city, l.state, l.country, l.is_remote, e.name, e.state, u.name, u_src.name
        ORDER BY j.created_at DESC
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
@@ -80,6 +107,8 @@ jobsRouter.get("/", requirePermission("jobs:view"), async (req, res, next) => {
     const { rows: [{ total }] } = await pool.query(
       `SELECT COUNT(*)::int AS total 
        FROM jobs j
+       LEFT JOIN locations l ON j.location_id = l.id
+       LEFT JOIN employers e ON j.employer_id = e.id
        ${where}`,
       countParams
     );
@@ -173,7 +202,15 @@ jobsRouter.post("/", requirePermission("jobs:create"), async (req, res, next) =>
         status || 'draft', req.user.id,
       ]
     );
-    res.status(201).json({ success: true, data: rows[0] });
+    const createdJob = rows[0];
+    notifyAllStaff({
+      actorUserId: req.user.id,
+      type: "vacancy_created",
+      title: `New Vacancy: ${cleanTitle}`,
+      message: `${req.user.name || "A team member"} added vacancy VAC-${String(createdJob.job_number || "").padStart(3, "0")} (${cleanTitle}).`,
+      link: `/jobs/${createdJob.id}`,
+    });
+    res.status(201).json({ success: true, data: createdJob });
   } catch (err) { next(err); }
 });
 
@@ -356,7 +393,7 @@ jobsRouter.get("/:id/activity", async (req, res, next) => {
 });
 
 // ── DELETE /api/jobs/:id ──────────────────────────────────────────────────────
-jobsRouter.delete("/:id", requirePermission("jobs:delete"), async (req, res, next) => {
+jobsRouter.delete("/:id", requireSuperAdmin, async (req, res, next) => {
   try {
     const { rows: jobRows } = await pool.query("SELECT created_by FROM jobs WHERE id = $1", [req.params.id]);
     if (!jobRows[0]) return res.status(404).json({ success: false, error: "Job not found" });

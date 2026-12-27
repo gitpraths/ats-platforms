@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
-import { displayEmail, stageLabel, fmtDate, fmtDateTime, validateNotBeforeApplied, validateNotAfterDate, toYYYYMMDD, toTitleCase } from "../lib/utils";
-import { useParams, Link } from "react-router-dom";
+import { displayEmail, stageLabel, fmtDate, fmtDateTime, validateNotBeforeApplied, validateNotAfterDate, toYYYYMMDD, toTitleCase, formatName } from "../lib/utils";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Mail, Phone, MapPin, Edit2, Upload, Download, Trash2, FileText, Eye, ExternalLink, Car, Shield, Users, DollarSign, Building2, Calendar, CheckCircle, XCircle, User, Briefcase, Clock, Pencil, X, ChevronDown } from "lucide-react";
 import { api } from "../lib/api";
@@ -12,6 +12,7 @@ import { useToast } from "../components/ui/use-toast";
 import type { Candidate, ApplicationStage, CandidateDocument, CandidateNote, CandidateWorkStatus, CandidateTraining, TrainingStatus, Training } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { usePermissions } from "../hooks/usePermissions";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 import {
   useCandidateTrainings,
   useCreateEnrolment,
@@ -81,8 +82,20 @@ export default function CandidateDetail() {
   const queryClient = useQueryClient();
   const { toast }   = useToast();
   const { user }    = useAuth();
-  const { hasPermission, isAdmin } = usePermissions();
+  const { hasPermission, isAdmin, isSuperAdmin } = usePermissions();
   const canWrite = isAdmin || hasPermission("candidates:edit");
+  const navigate = useNavigate();
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteCandidateError, setDeleteCandidateError] = useState("");
+
+  const deleteCandidateMutation = useMutation({
+    mutationFn: () => api.delete(`/candidates/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["candidate-pool"] });
+      navigate("/candidates");
+    },
+    onError: (err: any) => setDeleteCandidateError(err?.message || err?.error || "Failed to delete candidate"),
+  });
   const canWriteTraining = isAdmin || hasPermission("training:enroll");
 
   const [activeTab, setActiveTab] = useState<"overview"|"documents"|"training"|"applications"|"notes">("overview");
@@ -393,14 +406,34 @@ export default function CandidateDetail() {
               </div>
             </div>
 
-            {/* Edit */}
-            {canWrite && (
-              <button onClick={startEdit}
-                className="flex items-center gap-2 text-xs font-medium text-white bg-[#e88e2e] hover:bg-[#d07d20] rounded-lg px-3 py-1.5 transition-colors flex-shrink-0">
-                <Edit2 size={12} /> Edit
-              </button>
-            )}
+            {/* Edit & Super Admin Delete */}
+            <div className="flex items-center gap-2 flex-shrink-0">
+              {canWrite && (
+                <button onClick={startEdit}
+                  className="flex items-center gap-2 text-xs font-medium text-white bg-[#e88e2e] hover:bg-[#d07d20] rounded-lg px-3 py-1.5 transition-colors">
+                  <Edit2 size={12} /> Edit
+                </button>
+              )}
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => { setDeleteCandidateError(""); setConfirmDeleteOpen(true); }}
+                  className="flex items-center gap-1.5 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 rounded-lg px-3 py-1.5 transition-colors"
+                >
+                  <Trash2 size={12} /> Delete
+                </button>
+              )}
+            </div>
           </div>
+
+          <DeleteConfirmDialog
+            open={confirmDeleteOpen}
+            itemLabel={`candidate "${formatName(candidate.name)}"`}
+            isPending={deleteCandidateMutation.isPending}
+            error={deleteCandidateError}
+            onCancel={() => { setConfirmDeleteOpen(false); setDeleteCandidateError(""); }}
+            onConfirm={() => deleteCandidateMutation.mutate()}
+          />
 
           {/* Tab Nav */}
           {!editing && (
@@ -548,35 +581,7 @@ export default function CandidateDetail() {
                       <h2 className="text-sm font-semibold text-amber-900">Communication Notes</h2>
                       <p className="text-xs text-amber-700/70 mt-0.5">{notes.length} {notes.length === 1 ? "note" : "notes"} logged</p>
                     </div>
-
-                    {/* Managed By (Staff) Dropdown moved to Communication Notes per user request */}
-                    <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-amber-900 whitespace-nowrap">Managed By:</span>
-                        {canWrite ? (
-                          <div className="relative">
-                            <select
-                              value={candidate.staff_id || ""}
-                              onChange={(e) => updateCandidate.mutate({ staff_id: e.target.value || null } as any)}
-                              disabled={updateCandidate.isPending}
-                              className="text-xs font-semibold text-slate-800 bg-white border border-amber-300 rounded-lg pl-7 pr-7 py-1.5 shadow-sm hover:border-[#e88e2e] focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/20 focus:border-[#e88e2e] cursor-pointer transition-colors appearance-none min-w-[170px]"
-                            >
-                              <option value="">— Select Staff —</option>
-                              {staffMembers.map((s) => (
-                                <option key={s.id} value={s.id}>{s.name}</option>
-                              ))}
-                            </select>
-                            <User size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-orange-500 pointer-events-none" />
-                            <ChevronDown size={14} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                          </div>
-                        ) : (
-                          <div className="text-xs font-semibold text-slate-800 bg-white border border-amber-200 rounded-lg px-2.5 py-1.5 shadow-sm">
-                            {candidate.staff_name || "— Unassigned —"}
-                          </div>
-                        )}
-                      </div>
-                      <button onClick={() => refetchNotes()} className="text-xs text-amber-700/60 hover:text-amber-900 border border-amber-200 bg-white rounded-lg px-2 py-1 transition-colors shadow-sm" title="Refresh notes">↻</button>
-                    </div>
+                    <button onClick={() => refetchNotes()} className="text-xs text-amber-700/60 hover:text-amber-900 border border-amber-200 bg-white rounded-lg px-2 py-1 transition-colors shadow-sm" title="Refresh notes">↻</button>
                   </div>
 
                   {/* Error state */}
@@ -835,9 +840,9 @@ export default function CandidateDetail() {
                   </div>
                 )}
 
-                {/* Documents — fills remaining height */}
-                <div className="flex-1 min-h-0 bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col" style={{boxShadow: '0 1px 3px rgba(0,0,0,0.06), 0 6px 18px rgba(15,23,42,0.07)'}}>
-                  <div className="flex items-center justify-between px-5 py-2 bg-indigo-50 border-b border-indigo-100 flex-shrink-0">
+                {/* Documents — wraps content cleanly so Recent Activity sits right underneath */}
+                <div className="flex-shrink-0 bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col" style={{boxShadow: '0 1px 3px rgba(0,0,0,0.06), 0 6px 18px rgba(15,23,42,0.07)'}}>
+                  <div className="flex items-center justify-between px-4 py-2.5 bg-indigo-50 border-b border-indigo-100 flex-shrink-0">
                     <h3 className="text-sm font-semibold text-indigo-900">
                       Documents{documents.length > 0 && <span className="ml-1.5 text-xs font-normal text-indigo-500">({documents.length})</span>}
                     </h3>
@@ -854,9 +859,9 @@ export default function CandidateDetail() {
                       </div>
                     )}
                   </div>
-                  <div className="flex-1 overflow-auto">
+                  <div className="max-h-[260px] overflow-y-auto">
                     {documents.length === 0 ? (
-                      <div className="flex items-center gap-2.5 px-5 py-3 text-slate-400">
+                      <div className="flex items-center gap-2.5 px-4 py-3.5 text-slate-400">
                         <FileText size={14} className="text-slate-300" />
                         <span className="text-xs">No documents uploaded yet{canWrite && " — upload using the buttons above"}.</span>
                       </div>
@@ -872,41 +877,71 @@ export default function CandidateDetail() {
                           const viewUrl     = `${BASE_URL}/api/candidates/${id}/documents/${doc.id}/view?token=${token}`;
                           const downloadUrl = `${BASE_URL}/api/candidates/${id}/documents/${doc.id}/download?token=${token}`;
                           return (
-                            <div key={doc.id} className="flex items-center gap-3 px-5 py-1.5 hover:bg-blue-50/30 transition-colors">
-                              <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${iconBg}`}>
-                                <FileText size={13} />
+                            <div key={doc.id} className="px-4 py-2.5 hover:bg-blue-50/30 transition-colors space-y-1.5">
+                              <div className="flex items-center gap-2.5">
+                                <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${iconBg}`}>
+                                  <FileText size={13} />
+                                </div>
+                                <p className="text-xs font-semibold text-slate-900 truncate flex-1 min-w-0" title={doc.file_name}>
+                                  {doc.file_name}
+                                </p>
+                                <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full flex-shrink-0 ${DOC_TYPE_BADGE[doc.document_type] ?? DOC_TYPE_BADGE.other}`}>
+                                  {DOC_TYPE_LABEL[doc.document_type] ?? doc.document_type}
+                                </span>
                               </div>
-                              <div className="flex-1 min-w-0">
-                                <p className="text-xs font-semibold text-slate-900 truncate">{doc.file_name}</p>
-                                <p className="text-[10px] text-slate-400">
+                              <div className="flex items-center justify-between pl-9 gap-2">
+                                <p className="text-[11px] text-slate-400">
                                   {fmtDate(doc.created_at)}
                                   {doc.file_size && ` · ${Math.round(doc.file_size / 1024)} KB`}
                                 </p>
-                              </div>
-                              <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full flex-shrink-0 ${DOC_TYPE_BADGE[doc.document_type] ?? DOC_TYPE_BADGE.other}`}>
-                                {DOC_TYPE_LABEL[doc.document_type] ?? doc.document_type}
-                              </span>
-                              <div className="flex items-center gap-1 flex-shrink-0">
-                                <a href={viewUrl} target="_blank" rel="noopener noreferrer"
-                                  className="flex items-center gap-1 text-[10px] font-medium text-slate-600 border border-slate-200 hover:border-slate-300 rounded-md px-2 py-0.5 transition-colors">
-                                  <Eye size={10} /> View
-                                </a>
-                                <a href={downloadUrl} target="_blank" rel="noopener noreferrer"
-                                  className="flex items-center gap-1 text-[10px] text-slate-500 border border-slate-200 rounded-md px-2 py-0.5 hover:bg-slate-50 transition-colors">
-                                  <Download size={10} /> Download
-                                </a>
-                                {isAdmin && (
-                                  <button onClick={() => { if (confirm("Delete this document?")) deleteDoc.mutate(doc.id); }}
-                                    className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors">
-                                    <Trash2 size={11} />
-                                  </button>
-                                )}
+                                <div className="flex items-center gap-1 flex-shrink-0">
+                                  <a href={viewUrl} target="_blank" rel="noopener noreferrer"
+                                    className="flex items-center gap-1 text-[10px] font-medium text-slate-600 border border-slate-200 hover:border-slate-300 rounded-md px-2 py-0.5 transition-colors">
+                                    <Eye size={10} /> View
+                                  </a>
+                                  <a href={downloadUrl} target="_blank" rel="noopener noreferrer"
+                                    className="flex items-center gap-1 text-[10px] text-slate-500 border border-slate-200 rounded-md px-2 py-0.5 hover:bg-slate-50 transition-colors">
+                                    <Download size={10} /> Download
+                                  </a>
+                                  {isAdmin && (
+                                    <button onClick={() => { if (confirm("Delete this document?")) deleteDoc.mutate(doc.id); }}
+                                      className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors">
+                                      <Trash2 size={11} />
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           );
                         })}
                       </div>
                     )}
+                  </div>
+                </div>
+
+                {/* Recent Activity Timestamp Box — directly under Documents */}
+                <div className="flex-shrink-0 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+                  <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recent Activity</span>
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      {(candidate as any).last_activity_at
+                        ? new Date((candidate as any).last_activity_at).toLocaleString("en-AU", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : "—"}
+                    </span>
+                  </div>
+                  <div className="px-4 py-2.5">
+                    <p className="text-xs font-medium text-slate-700">
+                      {(candidate as any).last_activity_label || "Profile updated"}
+                      {(candidate as any).last_activity_by && (
+                        <span className="text-slate-500"> · by <strong className="text-slate-800">{(candidate as any).last_activity_by}</strong></span>
+                      )}
+                    </p>
                   </div>
                 </div>
               </div>

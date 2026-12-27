@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Edit2, ExternalLink, Briefcase, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Edit2, ExternalLink, Briefcase, Plus, Trash2, Mail } from "lucide-react";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
+import EmployerWelcomeLetterModal from "../components/EmployerWelcomeLetterModal";
 import { api } from "../lib/api";
 import { fmtDate, formatName } from "../lib/utils";
 import type { Employer, Job } from "../types";
@@ -27,11 +29,14 @@ export default function EmployerDetail() {
   const { id } = useParams<{ id: string }>();
   const [jobDialogOpen, setJobDialogOpen] = useState(false);
   const { user } = useAuth();
-  const { hasPermission, isAdmin } = usePermissions();
+  const { hasPermission, isSuperAdmin } = usePermissions();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const canEdit = isAdmin || hasPermission("employers:edit");
-  const canDelete = isAdmin || hasPermission("employers:delete");
+  const canEdit = hasPermission("employers:edit");
+  const canDelete = isSuperAdmin;
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [welcomeModalOpen, setWelcomeModalOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const deactivate = useMutation({
     mutationFn: () => api.delete(`/employers/${id}`),
@@ -57,7 +62,7 @@ export default function EmployerDetail() {
       queryClient.invalidateQueries({ queryKey: ["employers"] });
       navigate("/employers");
     },
-    onError: (err: any) => alert(err?.message || err?.error || "Failed to delete employer"),
+    onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete employer"),
   });
 
   const { data: employer, isLoading } = useQuery<EmployerDetailData>({
@@ -97,7 +102,19 @@ export default function EmployerDetail() {
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {canEdit && (
+            <button onClick={() => setWelcomeModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800">
+              <Mail size={14} className="text-[#e88e2e]" /> Send Welcome Letter
+            </button>
+          )}
+          {hasPermission("jobs:create") && (
+            <button onClick={() => setJobDialogOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 bg-[#e88e2e] text-white rounded-lg text-sm font-medium hover:bg-[#d07d20]">
+              <Plus size={14} /> Add Vacancy
+            </button>
+          )}
           {canEdit && (
             <button onClick={() => navigate(`/employers/${id}/edit`)}
               className="flex items-center gap-1.5 px-3 py-2 border rounded-lg text-sm hover:bg-slate-50">
@@ -128,11 +145,7 @@ export default function EmployerDetail() {
           )}
           {canDelete && (
             <button
-              onClick={() => {
-                if (confirm(`Permanently delete employer "${employer.name}"? This cannot be undone.`)) {
-                  deletePermanent.mutate();
-                }
-              }}
+              onClick={() => { setDeleteError(""); setConfirmDeleteOpen(true); }}
               disabled={deletePermanent.isPending}
               className="flex items-center gap-1.5 px-3 py-2 border border-red-200 text-red-600 rounded-lg text-sm hover:bg-red-50"
             >
@@ -141,6 +154,20 @@ export default function EmployerDetail() {
           )}
         </div>
       </div>
+
+      <DeleteConfirmDialog
+        open={confirmDeleteOpen}
+        itemLabel={`employer "${employer.name}"`}
+        isPending={deletePermanent.isPending}
+        error={deleteError}
+        onCancel={() => { setConfirmDeleteOpen(false); setDeleteError(""); }}
+        onConfirm={() => deletePermanent.mutate()}
+      />
+      <EmployerWelcomeLetterModal
+        employer={employer}
+        open={welcomeModalOpen}
+        onClose={() => setWelcomeModalOpen(false)}
+      />
 
       {/* Stats */}
       <div className="grid grid-cols-3 gap-4 mb-6">

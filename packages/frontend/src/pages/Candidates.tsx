@@ -2,7 +2,9 @@ import { Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback, us
 import { createPortal } from "react-dom";
 import { displayEmail, fmtDate, validateNotBeforeApplied, toYYYYMMDD, formatName } from "../lib/utils";
 import { useNavigate } from "react-router-dom";
-import { List, Grid, Calendar, X, Pencil, Info, FilterX, Lock, User, Users, Briefcase } from "lucide-react";
+import { List, Grid, Calendar, X, Pencil, Info, FilterX, Lock, User, Users, Trash2, Download, Star, UserPlus } from "lucide-react";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
+import { exportToExcel } from "../lib/excelExport";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from "date-fns";
 import { useCandidatePool } from "../hooks/useCandidatePool";
@@ -21,6 +23,12 @@ type CandidatePoolRow = BaseCandidatePoolRow & {
   car?: string | null;
   police_check?: string | null;
   wwc?: string | null;
+  is_starred?: boolean;
+  has_cv?: boolean;
+  cv_filename?: string | null;
+  cv_uploaded_at?: string | null;
+  placement_status?: string | null;
+  placement_end_date?: string | null;
 };
 
 type ColFilters = {
@@ -48,16 +56,16 @@ function validDate(v: string): string {
   return y >= 1900 && y <= 2100 ? v : "";
 }
 
-type Tab        = "all" | "in_progress" | "placed" | "not_successful" | "inactive";
+type Tab        = "all" | "in_progress" | "interview" | "ets" | "placed";
 type View       = "list" | "card";
 type DateFilter = "all" | "this_week" | "this_month";
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: "all",            label: "All"            },
-  { id: "in_progress",    label: "In Progress"    },
-  { id: "placed",         label: "Placed"         },
-  { id: "not_successful", label: "Not Successful" },
-  { id: "inactive",       label: "Inactive"       },
+  { id: "all",         label: "All"         },
+  { id: "in_progress", label: "In Progress" },
+  { id: "interview",   label: "Interview"   },
+  { id: "ets",         label: "ETS"         },
+  { id: "placed",      label: "Placed"      },
 ];
 
 const DATE_FILTERS: { id: DateFilter; label: string }[] = [
@@ -425,8 +433,9 @@ export default function Candidates() {
   const [page,         setPage]         = useState(1);
   const [dateFilter,   setDateFilter]   = useState<DateFilter>("all");
   const [selectedStaffId, setSelectedStaffId] = useState("");
-  const [selectedConsultantId, setSelectedConsultantId] = useState("");
-  const [selectedIntention, setSelectedIntention] = useState("");
+  const [selectedProviderId, setSelectedProviderId] = useState("");
+  const [bulkAssignStaffId, setBulkAssignStaffId] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   // Per-column filter state
@@ -467,8 +476,7 @@ export default function Candidates() {
     setColFilters(EMPTY_FILTERS);
     setDebounced(EMPTY_FILTERS);
     setSelectedStaffId("");
-    setSelectedConsultantId("");
-    setSelectedIntention("");
+    setSelectedProviderId("");
     setDateFilter("all");
     setPage(1);
   }
@@ -476,13 +484,54 @@ export default function Candidates() {
   const hasFilters =
     Object.values(colFilters).some(Boolean) ||
     Boolean(selectedStaffId) ||
-    Boolean(selectedConsultantId) ||
-    Boolean(selectedIntention) ||
+    Boolean(selectedProviderId) ||
     dateFilter !== "all";
 
-  const { hasPermission } = usePermissions();
+  const { hasPermission, isSuperAdmin } = usePermissions();
   const canCreate = hasPermission("candidates:create");
+  const canEdit   = hasPermission("candidates:edit");
   const canView   = hasPermission("candidates:view");
+  const showCheckboxes = isSuperAdmin || canEdit;
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; label: string } | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+
+  const bulkAssign = useMutation({
+    mutationFn: ({ ids, staffId }: { ids: string[]; staffId: string }) =>
+      api.patch("/candidates/bulk-assign", { candidate_ids: ids, staff_id: staffId || null }),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["candidate-pool"] });
+      setSelectedIds(new Set());
+      setBulkAssignStaffId("");
+      toast({ title: "Staff Assigned", description: `Updated ${vars.ids.length} candidate${vars.ids.length > 1 ? "s" : ""}.` });
+    },
+    onError: () => {
+      toast({ title: "Error", description: "Failed to assign candidates to staff.", variant: "destructive" });
+    },
+  });
+
+  const toggleStar = useMutation({
+    mutationFn: ({ id, is_starred }: { id: string; is_starred: boolean }) =>
+      api.patch(`/candidates/${id}/star`, { is_starred }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["candidate-pool"] });
+    },
+  });
+
+  const deleteCandidates = useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) {
+        await api.delete(`/candidates/${id}`);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["candidate-pool"] });
+      setSelectedIds(new Set());
+      setDeleteTarget(null);
+      setDeleteError("");
+    },
+    onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete candidate"),
+  });
 
   const { data: users = [] } = useQuery<UserRecord[]>({
     queryKey: ["users-staff"],
@@ -496,11 +545,12 @@ export default function Candidates() {
       .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   }, [users]);
 
-  const { data: consultants = [] } = useQuery<{ id: string; name: string; provider_name?: string }[]>({
-    queryKey: ["consultants-all"],
-    queryFn: () => api.get("/consultants"),
+  const { data: providersList } = useQuery({
+    queryKey: ["providers-all-filter"],
+    queryFn: () => api.list<{ id: string; name: string }>("/providers?limit=200"),
     enabled: canView,
   });
+  const providers = providersList?.data ?? [];
 
   const { data, isLoading } = useCandidatePool({
     tab, page,
@@ -513,8 +563,7 @@ export default function Candidates() {
     industry_q:        debounced.industry,
     comments_q:        debounced.comments,
     staff_id:          selectedStaffId,
-    consultant_id:     selectedConsultantId,
-    intention_to_work: selectedIntention,
+    provider_id:       selectedProviderId,
     referral_date:     debounced.referral_date,
     training_date:     debounced.training_date,
     interview_date:    debounced.interview_date,
@@ -528,9 +577,56 @@ export default function Candidates() {
     enabled:           canView,
   });
 
-  const rows       = data?.data ?? [];
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({ tab, page: "1", limit: "5000" });
+      const df = getDateFrom(dateFilter);
+      const dt = getDateTo(dateFilter);
+      if (df) params.set("date_from", df);
+      if (dt) params.set("date_to", dt);
+      if (debounced.name) params.set("name_q", debounced.name);
+      if (debounced.email) params.set("email_q", debounced.email);
+      if (debounced.phone) params.set("phone_q", debounced.phone);
+      if (debounced.provider) params.set("provider_q", debounced.provider);
+      if (debounced.industry) params.set("industry_q", debounced.industry);
+      if (debounced.comments) params.set("comments_q", debounced.comments);
+      if (selectedStaffId) params.set("staff_id", selectedStaffId);
+      if (selectedProviderId) params.set("provider_id", selectedProviderId);
+      for (const k of DATE_FILTER_KEYS) {
+        if (debounced[k]) params.set(k, debounced[k]);
+      }
+      const res = await api.list<CandidatePoolRow>(`/candidate-pool?${params}`);
+      exportToExcel(
+        res.data ?? [],
+        [
+          { header: "SR #", accessor: (r) => r.sr_no || "" },
+          { header: "Name", accessor: (r) => formatName(r.name) },
+          { header: "Starred", accessor: (r) => Boolean(r.is_starred) },
+          { header: "CV Attached", accessor: (r) => Boolean(r.has_cv) },
+          { header: "Email", accessor: (r) => displayEmail(r.email) || "" },
+          { header: "Mobile", accessor: (r) => r.phone || "" },
+          { header: "Provider", accessor: (r) => r.provider_name || "" },
+          { header: "Staff", accessor: (r) => r.staff_name || "" },
+          { header: "Industry", accessor: (r) => (r.industry_preference ?? []).join(", ") },
+          { header: "Status", accessor: (r) => getStatusLabel(r) },
+          { header: "Referral Date", accessor: (r) => r.date_referred ? fmtDate(r.date_referred) : "" },
+          { header: "Interview Date", accessor: (r) => r.latest_interview_date ? fmtDate(r.latest_interview_date) : "" },
+          { header: "ETS Date", accessor: (r) => r.latest_ets_date ? fmtDate(r.latest_ets_date) : "" },
+          { header: "Placement Date", accessor: (r) => r.job_start_date ? fmtDate(r.job_start_date) : (r.latest_placement_date ? fmtDate(r.latest_placement_date) : "") },
+          { header: "Comments", accessor: (r) => r.comments || "" },
+        ],
+        `WorkVision_Candidates_${tab}`,
+        "Candidates"
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const rows       = (data?.data ?? []) as CandidatePoolRow[];
   const meta       = data?.meta;
-  const tabCounts  = meta?.tab_counts ?? { all: 0, in_progress: 0, placed: 0, not_successful: 0, inactive: 0 };
+  const tabCounts  = (meta?.tab_counts ?? { all: 0, in_progress: 0, interview: 0, ets: 0, placed: 0 }) as Record<string, number>;
   const totalPages = meta ? Math.ceil(meta.total / meta.limit) : 1;
 
   const sendConfirmation = useMutation({
@@ -600,6 +696,53 @@ export default function Candidates() {
               <Grid size={15} />
             </button>
           </div>
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exporting}
+            className="flex items-center gap-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-xl text-sm font-medium transition disabled:opacity-50"
+          >
+            <Download size={14} /> {exporting ? "Exporting..." : "Export Excel"}
+          </button>
+          {canEdit && selectedIds.size > 0 && (
+            <div className="flex items-center gap-1.5 bg-blue-50 border border-blue-200 rounded-xl px-2.5 py-1">
+              <UserPlus size={14} className="text-blue-600" />
+              <select
+                value={bulkAssignStaffId}
+                onChange={(e) => setBulkAssignStaffId(e.target.value)}
+                aria-label="Select staff for bulk assignment"
+                className="text-xs font-medium text-slate-700 bg-white border border-blue-200 rounded-lg px-2 py-1 focus:outline-none"
+              >
+                <option value="">Assign {selectedIds.size} to Staff…</option>
+                {staffMembers.map((u) => (
+                  <option key={u.id} value={u.id}>{u.name}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!bulkAssignStaffId || bulkAssign.isPending}
+                onClick={() => bulkAssign.mutate({ ids: Array.from(selectedIds), staffId: bulkAssignStaffId })}
+                className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold rounded-lg transition"
+              >
+                {bulkAssign.isPending ? "Saving…" : "Assign"}
+              </button>
+            </div>
+          )}
+          {isSuperAdmin && selectedIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError("");
+                setDeleteTarget({
+                  ids: Array.from(selectedIds),
+                  label: `${selectedIds.size} selected candidate${selectedIds.size > 1 ? "s" : ""}`,
+                });
+              }}
+              className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-xl text-sm font-medium transition"
+            >
+              <Trash2 size={14} /> Delete Selected ({selectedIds.size})
+            </button>
+          )}
           {canCreate && (
             <button onClick={() => navigate("/candidates/new")}
               className="bg-[#e88e2e] hover:bg-[#d07d20] text-white px-4 py-2 rounded-xl text-sm font-medium transition">
@@ -643,37 +786,19 @@ export default function Candidates() {
           </select>
         </div>
 
-        {/* Consultant Filter (External Provider Consultants) */}
+        {/* Providers Filter (replaces Consultant filter) */}
         <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs shadow-sm">
           <Users size={13} className="text-slate-400" />
-          <span className="text-slate-400 mr-1">Consultant:</span>
+          <span className="text-slate-400 mr-1">Providers:</span>
           <select
-            value={selectedConsultantId}
-            onChange={(e) => { setSelectedConsultantId(e.target.value); setPage(1); }}
+            value={selectedProviderId}
+            onChange={(e) => { setSelectedProviderId(e.target.value); setPage(1); }}
             className="text-xs font-medium text-slate-700 bg-transparent focus:outline-none cursor-pointer max-w-[180px]"
           >
-            <option value="">All Consultants</option>
-            {consultants.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}{c.provider_name ? ` (${c.provider_name})` : ""}
-              </option>
+            <option value="">All Providers</option>
+            {providers.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
             ))}
-          </select>
-        </div>
-
-        {/* Intention to Work Filter (Rows 59-62) */}
-        <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs shadow-sm">
-          <Briefcase size={13} className="text-slate-400" />
-          <span className="text-slate-400 mr-1">Intention:</span>
-          <select
-            value={selectedIntention}
-            onChange={(e) => { setSelectedIntention(e.target.value); setPage(1); }}
-            className="text-xs font-medium text-slate-700 bg-transparent focus:outline-none cursor-pointer"
-          >
-            <option value="">All Intentions</option>
-            <option value="suitable">Suitable</option>
-            <option value="not_suitable">Not Suitable</option>
-            <option value="remove_from_main_list">Remove from Main List</option>
           </select>
         </div>
 
@@ -748,10 +873,28 @@ export default function Candidates() {
               <thead className="bg-slate-50 sticky top-0 z-20 shadow-sm border-b border-slate-200">
               {/* Row 1: Column labels */}
               <tr className="bg-slate-50">
-                <th className="sticky left-0 top-0 z-30 bg-slate-50 text-left px-3 py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap w-[90px] min-w-[90px] max-w-[90px]">
-                  SR #
+                <th className="sticky left-0 top-0 z-30 bg-slate-50 text-left px-3 py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap w-[106px] min-w-[106px] max-w-[106px]">
+                  <div className="flex items-center gap-2">
+                    {showCheckboxes && (
+                      <input
+                        type="checkbox"
+                        checked={rows.length > 0 && rows.every((r) => selectedIds.has(r.id))}
+                        onChange={() => {
+                          const allChecked = rows.length > 0 && rows.every((r) => selectedIds.has(r.id));
+                          setSelectedIds((prev) => {
+                            const next = new Set(prev);
+                            rows.forEach((r) => (allChecked ? next.delete(r.id) : next.add(r.id)));
+                            return next;
+                          });
+                        }}
+                        aria-label="Select all candidates on page"
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                    )}
+                    <span>SR #</span>
+                  </div>
                 </th>
-                <th className="sticky left-[90px] top-0 z-30 bg-slate-50 text-left px-3 py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap min-w-[240px] border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)]">
+                <th className="sticky left-[106px] top-0 z-30 bg-slate-50 text-left px-3 py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap min-w-[240px] border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)]">
                   Candidate
                 </th>
                 {["Email","Mobile","Provider","Industry","Referral Date","Training Date","Interview Date","ETS Date","Placement Date","Comments",""].map((h) => (
@@ -761,9 +904,9 @@ export default function Candidates() {
               {/* Row 2: Per-column search inputs */}
               <tr className="border-t border-slate-100 bg-slate-50">
                 {/* SR # — no search */}
-                <th className="sticky left-0 z-30 bg-slate-50 px-3 pb-2 pt-1 w-[90px] min-w-[90px] max-w-[90px]" />
+                <th className="sticky left-0 z-30 bg-slate-50 px-3 pb-2 pt-1 w-[106px] min-w-[106px] max-w-[106px]" />
                 {/* Candidate */}
-                <th className="sticky left-[90px] z-30 bg-slate-50 px-3 pb-2 pt-1 min-w-[240px] border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)]">
+                <th className="sticky left-[106px] z-30 bg-slate-50 px-3 pb-2 pt-1 min-w-[240px] border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)]">
                   <ColInput value={colFilters.name}     onChange={(v) => setCol("name", v)}     placeholder="Name…" />
                 </th>
                 {/* Email */}
@@ -825,22 +968,40 @@ export default function Candidates() {
                       }`}>
 
                       {/* SR # */}
-                      <td className={`sticky left-0 z-10 w-[90px] min-w-[90px] max-w-[90px] px-3 py-3 text-xs text-slate-500 font-mono font-semibold whitespace-nowrap transition-colors ${
+                      <td className={`sticky left-0 z-10 w-[106px] min-w-[106px] max-w-[106px] px-3 py-3 text-xs text-slate-500 font-mono font-semibold whitespace-nowrap transition-colors ${
                         row.intention_to_work === "not_suitable"
                           ? "bg-red-50 group-hover:bg-red-100"
                           : row.intention_to_work === "remove_from_main_list"
                           ? "bg-slate-50 group-hover:bg-slate-100"
                           : "bg-white group-hover:bg-[#fff7ed]"
                       }`}>
-                        {row.sr_no ? (
-                          <span className="inline-flex items-center bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-xs font-mono font-semibold text-slate-700 whitespace-nowrap select-none">
-                            {row.sr_no}
-                          </span>
-                        ) : "—"}
+                        <div className="flex items-center gap-2">
+                          {showCheckboxes && (
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(row.id)}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => {
+                                setSelectedIds((prev) => {
+                                  const next = new Set(prev);
+                                  next.has(row.id) ? next.delete(row.id) : next.add(row.id);
+                                  return next;
+                                });
+                              }}
+                              aria-label={`Select ${row.name}`}
+                              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                          )}
+                          {row.sr_no ? (
+                            <span className="inline-flex items-center bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-xs font-mono font-semibold text-slate-700 whitespace-nowrap select-none">
+                              {row.sr_no}
+                            </span>
+                          ) : "—"}
+                        </div>
                       </td>
 
                       {/* Candidate name + pipeline dot + info icon */}
-                      <td className={`sticky left-[90px] z-10 min-w-[240px] px-3 py-3 border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)] transition-colors ${
+                      <td className={`sticky left-[106px] z-10 min-w-[240px] px-3 py-3 border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.06)] transition-colors ${
                         row.intention_to_work === "not_suitable"
                           ? "bg-red-50 group-hover:bg-red-100"
                           : row.intention_to_work === "remove_from_main_list"
@@ -848,22 +1009,58 @@ export default function Candidates() {
                           : "bg-white group-hover:bg-[#fff7ed]"
                       }`}>
                         <div className="min-w-0">
-                          {/* Line 1: Candidate Name + Info Tooltip */}
+                          {/* Line 1: Star + CV Dot + Candidate Name + Info Tooltip */}
                           <div className="flex items-center gap-1.5 whitespace-nowrap">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleStar.mutate({ id: row.id, is_starred: !row.is_starred });
+                                }}
+                                title={row.is_starred ? "Unstar candidate" : "Star candidate (highlight in blue)"}
+                                className="flex-shrink-0 transition-transform hover:scale-110"
+                              >
+                                <Star
+                                  size={14}
+                                  className={row.is_starred ? "text-blue-600 fill-blue-500" : "text-slate-300 hover:text-blue-400"}
+                                />
+                              </button>
+                            )}
+                            <span
+                              title={row.has_cv ? `CV attached: ${row.cv_filename || "Resume"}` : "No CV / Resume uploaded"}
+                              className={`inline-block w-2 h-2 rounded-full flex-shrink-0 ${
+                                row.has_cv ? "bg-emerald-500" : "bg-red-500"
+                              }`}
+                            />
                             <span className={`font-semibold text-sm ${
-                              row.intention_to_work === "not_suitable" ? "text-red-700" : "text-slate-900"
+                              row.is_starred
+                                ? "text-blue-600 font-bold"
+                                : row.intention_to_work === "not_suitable"
+                                ? "text-red-700"
+                                : "text-slate-900"
                             }`}>
                               {formatName(row.name)}
                             </span>
                             <InfoTooltip row={row} />
                           </div>
 
-                          {/* Line 2: Pipeline Stage + Intention Badge */}
+                          {/* Line 2: Pipeline Stage + Assigned Staff Pill + Intention Badge */}
                           <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                             <div className="flex items-center gap-1">
                               <span className={`inline-block w-1.5 h-1.5 rounded-full ${stage.bg}`} />
                               <span className={`text-[11px] font-medium ${stage.color}`}>{stage.label}</span>
                             </div>
+
+                            {row.staff_name && (
+                              <span
+                                title={`Assigned Staff: ${row.staff_name}`}
+                                className="inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 max-w-[110px] truncate"
+                              >
+                                <User size={9} className="text-slate-400 flex-shrink-0" />
+                                <span className="truncate">{row.staff_name}</span>
+                              </span>
+                            )}
 
                             {row.intention_to_work === "not_suitable" && (
                               <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-red-100 text-red-600 border border-red-200">
@@ -1016,14 +1213,29 @@ export default function Candidates() {
 
                       {/* Actions */}
                       <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                        {row.placement_id && !row.confirmed_by_employer && hasPermission("placements:confirm") && (
-                          <button
-                            onClick={() => { setConfirmingId(row.placement_id!); sendConfirmation.mutate(row.placement_id!); }}
-                            disabled={confirmingId === row.placement_id}
-                            className="text-xs text-slate-600 border border-slate-200 rounded-lg px-2 py-1 hover:bg-slate-50 whitespace-nowrap disabled:opacity-50 transition">
-                            {confirmingId === row.placement_id ? "Sending…" : "Email to Confirm"}
-                          </button>
-                        )}
+                        <div className="flex items-center gap-1.5 justify-end">
+                          {row.placement_id && !row.confirmed_by_employer && hasPermission("placements:confirm") && (
+                            <button
+                              onClick={() => { setConfirmingId(row.placement_id!); sendConfirmation.mutate(row.placement_id!); }}
+                              disabled={confirmingId === row.placement_id}
+                              className="text-xs text-slate-600 border border-slate-200 rounded-lg px-2 py-1 hover:bg-slate-50 whitespace-nowrap disabled:opacity-50 transition">
+                              {confirmingId === row.placement_id ? "Sending…" : "Email to Confirm"}
+                            </button>
+                          )}
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteError("");
+                                setDeleteTarget({ ids: [row.id], label: `candidate "${formatName(row.name)}"` });
+                              }}
+                              title="Delete candidate (Super Admin)"
+                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
 
@@ -1085,6 +1297,14 @@ export default function Candidates() {
         </div>
       </div>
       )}
+      <DeleteConfirmDialog
+        open={!!deleteTarget}
+        itemLabel={deleteTarget?.label ?? ""}
+        isPending={deleteCandidates.isPending}
+        error={deleteError}
+        onCancel={() => { setDeleteTarget(null); setDeleteError(""); }}
+        onConfirm={() => { if (deleteTarget) deleteCandidates.mutate(deleteTarget.ids); }}
+      />
     </div>
   </div>
 </div>

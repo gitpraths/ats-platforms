@@ -5,6 +5,7 @@ import { ArrowLeft, Save, ExternalLink } from "lucide-react";
 import { api } from "../lib/api";
 import { toTitleCase } from "../lib/utils";
 import type { Employer } from "../types";
+import EmployerWelcomeLetterModal from "../components/EmployerWelcomeLetterModal";
 
 export default function EmployerCreate() {
   const { id } = useParams<{ id?: string }>();
@@ -17,6 +18,7 @@ export default function EmployerCreate() {
     contact_name: "", contact_email: "", contact_phone: "", address: "", postcode: "", suburb: "", state: "", abn: "", is_active: true,
   });
   const [error, setError] = useState("");
+  const [createdEmployer, setCreatedEmployer] = useState<Employer | null>(null);
   const [postcodeLoading, setPostcodeLoading] = useState(false);
   const [suburbOptions, setSuburbOptions] = useState<{ suburb: string; state: string }[]>([]);
 
@@ -73,7 +75,11 @@ export default function EmployerCreate() {
         : api.post<Employer>("/employers", body),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["employers"] });
-      navigate(`/employers/${data.id}`);
+      if (isEdit) {
+        navigate(`/employers/${data.id}`);
+      } else {
+        setCreatedEmployer(data);
+      }
     },
     onError: (err: Error) => setError(err.message),
   });
@@ -261,6 +267,19 @@ export default function EmployerCreate() {
           </button>
         </div>
       </form>
+      {createdEmployer && (
+        <EmployerWelcomeLetterModal
+          employer={createdEmployer}
+          open={true}
+          title={`Employer Created — Send Welcome Letter to ${createdEmployer.name}?`}
+          skipLabel="Skip & View Employer"
+          onClose={() => {
+            const targetId = createdEmployer.id;
+            setCreatedEmployer(null);
+            navigate(`/employers/${targetId}`);
+          }}
+        />
+      )}
     </div>
   );
 }

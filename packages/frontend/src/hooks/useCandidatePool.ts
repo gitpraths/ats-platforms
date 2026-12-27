@@ -17,6 +17,7 @@ export interface UseCandidatePoolOptions {
   industry_q?:      string;
   comments_q?:      string;
   staff_id?:        string;
+  provider_id?:     string;
   consultant_id?:   string;
   intention_to_work?: string;
   // Per-column date range filters (inclusive): "<x>" = from, "<x>_to" = to
@@ -43,7 +44,7 @@ export function useCandidatePool(options: UseCandidatePoolOptions = {}) {
     tab = "all", page = 1, limit = 20,
     q = "", date_from = "", date_to = "",
     name_q = "", email_q = "", phone_q = "", provider_q = "", industry_q = "", comments_q = "",
-    staff_id = "", consultant_id = "", intention_to_work = "",
+    staff_id = "", provider_id = "", consultant_id = "", intention_to_work = "",
     enabled = true,
   } = options;
 
@@ -57,7 +58,7 @@ export function useCandidatePool(options: UseCandidatePoolOptions = {}) {
     queryKey: ["candidate-pool", {
       tab, page, q, date_from, date_to,
       name_q, email_q, phone_q, provider_q, industry_q, comments_q,
-      staff_id, consultant_id, intention_to_work,
+      staff_id, provider_id, consultant_id, intention_to_work,
       ...dates,
     }],
     queryFn: async () => {
@@ -72,6 +73,7 @@ export function useCandidatePool(options: UseCandidatePoolOptions = {}) {
       if (industry_q)        params.set("industry_q",        industry_q);
       if (comments_q)        params.set("comments_q",        comments_q);
       if (staff_id)          params.set("staff_id",          staff_id);
+      if (provider_id)       params.set("provider_id",       provider_id);
       if (consultant_id)     params.set("consultant_id",     consultant_id);
       if (intention_to_work) params.set("intention_to_work", intention_to_work);
       for (const k of DATE_KEYS) {

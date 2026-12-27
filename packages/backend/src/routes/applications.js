@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { pool } from "../config/db.js";
 import { requireAuth, requireAnyPermission } from "../middleware/auth.js";
+import { ensureWelfareChecksForPlacement } from "../services/welfareChecks.js";
+import { createNotification } from "../services/notifications.js";
 
 export const applicationsRouter = Router();
 applicationsRouter.use(requireAuth);
@@ -58,6 +60,7 @@ applicationsRouter.get(
          c.name         AS candidate_name,
          c.sr_no        AS candidate_sr_no,
          c.email        AS candidate_email,
+         c.phone        AS candidate_phone,
          c.city         AS candidate_city,
          c.state        AS candidate_state,
          d.name         AS department_name,
@@ -115,6 +118,49 @@ applicationsRouter.post(
        VALUES (${placeholders}) RETURNING *`,
       vals
     );
+
+    // If created directly with placement_date, auto-create placement + 5 welfare_checks
+    if (placement_date && rows[0]) {
+      const appData = rows[0];
+      const { rows: jb } = await pool.query(`SELECT employer_id FROM jobs WHERE id = $1`, [appData.job_id]);
+      const employerId = jb[0]?.employer_id || null;
+      const { rows: newPlc } = await pool.query(
+        `INSERT INTO placements (application_id, candidate_id, job_id, employer_id, start_date, employment_status, created_by)
+         VALUES ($1, $2, $3, $4, $5, 'active', $6) RETURNING id`,
+        [appData.id, appData.candidate_id, appData.job_id, employerId, placement_date, req.user?.id || null]
+      );
+      if (newPlc[0]?.id) {
+        await ensureWelfareChecksForPlacement(pool, newPlc[0].id, placement_date);
+      }
+      await pool.query(
+        `UPDATE candidates SET work_status = 'placed', updated_at = NOW(), updated_by = $2 WHERE id = $1`,
+        [appData.candidate_id, req.user?.id || null]
+      );
+    }
+
+    // Notify candidate's assigned staff when candidate is added to a vacancy by another staff member
+    if (rows[0]) {
+      Promise.all([
+        pool.query("SELECT name, COALESCE(staff_id, created_by) AS owner_id FROM candidates WHERE id = $1", [rows[0].candidate_id]),
+        pool.query("SELECT title FROM jobs WHERE id = $1", [rows[0].job_id]),
+      ])
+        .then(([cRes, jRes]) => {
+          const c = cRes.rows[0];
+          const j = jRes.rows[0];
+          if (c?.owner_id && c.owner_id !== req.user?.id) {
+            createNotification({
+              recipientUserId: c.owner_id,
+              actorUserId: req.user?.id || null,
+              type: "application_added",
+              title: `${c.name} added to vacancy`,
+              message: `${req.user?.name || "A team member"} added ${c.name} to "${j?.title || "a vacancy"}".`,
+              link: `/candidates/${rows[0].candidate_id}`,
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
     res.status(201).json({ success: true, data: rows[0] });
   } catch (err) {
     if (err.code === "23505") {
@@ -259,11 +305,14 @@ applicationsRouter.patch(
       if (plc.length === 0) {
         const { rows: jb } = await pool.query(`SELECT employer_id FROM jobs WHERE id = $1`, [appData.job_id]);
         const employerId = jb[0]?.employer_id || null;
-        await pool.query(
+        const { rows: insertedPlc } = await pool.query(
           `INSERT INTO placements (application_id, candidate_id, job_id, employer_id, start_date, employment_status, created_by)
-           VALUES ($1, $2, $3, $4, $5, 'active', $6)`,
+           VALUES ($1, $2, $3, $4, $5, 'active', $6) RETURNING id`,
           [appData.id, appData.candidate_id, appData.job_id, employerId, placement_date, req.user?.id || null]
         );
+        if (insertedPlc[0]?.id) {
+          await ensureWelfareChecksForPlacement(pool, insertedPlc[0].id, placement_date);
+        }
         await pool.query(
           `UPDATE candidates SET work_status = 'placed', updated_at = NOW(), updated_by = $2 WHERE id = $1`,
           [appData.candidate_id, req.user?.id || null]
@@ -273,6 +322,7 @@ applicationsRouter.patch(
           `UPDATE placements SET start_date = $1, updated_at = NOW() WHERE id = $2`,
           [placement_date, plc[0].id]
         );
+        await ensureWelfareChecksForPlacement(pool, plc[0].id, placement_date);
         const isActive = !plc[0].end_date && (!plc[0].employment_status || plc[0].employment_status === "active");
         if (isActive) {
           await pool.query(

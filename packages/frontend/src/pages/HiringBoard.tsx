@@ -225,7 +225,9 @@ function PipelineView({
                                   {formatName(app.candidate_name)}
                                 </Link>
                               </div>
-                              <p className="text-xs text-slate-500 truncate mt-0.5">{app.candidate_email}</p>
+                              <p className="text-xs text-slate-500 truncate mt-0.5">
+                                {(app as any).candidate_phone || "No mobile"}
+                              </p>
                               <p className="text-xs text-slate-600 mt-1 truncate font-medium">{app.job_title}</p>
                               <p className="text-xs text-slate-400 mt-1">
                                 {app.applied_at ? fmtDate(app.applied_at) : ""}
@@ -355,7 +357,7 @@ function ListView({
                   >
                     {formatName(app.candidate_name)}
                   </Link>
-                  <p className="text-xs text-slate-500">{app.candidate_email}</p>
+                  <p className="text-xs text-slate-500">{(app as any).candidate_phone || "—"}</p>
                 </td>
                 <td className="py-3 pr-4 text-slate-700 font-medium">{app.job_title}</td>
                 <td className="py-3 pr-4">

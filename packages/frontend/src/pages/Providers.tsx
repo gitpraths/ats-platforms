@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Users, Eye, Edit2 } from "lucide-react";
+import { Plus, Search, Users, Eye, Edit2, Download } from "lucide-react";
 import { api } from "../lib/api";
+import { exportToExcel } from "../lib/excelExport";
 import type { Provider } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { usePermissions } from "../hooks/usePermissions";
@@ -19,11 +20,35 @@ export default function Providers() {
 
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ["providers", search, page],
     queryFn:  () => api.list<Provider>(`/providers?page=${page}&limit=20&search=${encodeURIComponent(search)}`),
   });
+
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const res = await api.list<Provider>(`/providers?page=1&limit=1000&search=${encodeURIComponent(search)}`);
+      exportToExcel(
+        res.data ?? [],
+        [
+          { header: "Provider Name", accessor: (p) => p.name },
+          { header: "Contact Name", accessor: (p) => p.contact_name || "" },
+          { header: "Email", accessor: (p) => p.email || "" },
+          { header: "Phone", accessor: (p) => p.phone || "" },
+          { header: "Address", accessor: (p) => p.address || "" },
+          { header: "Candidates", accessor: (p) => p.candidate_count ?? 0 },
+          { header: "Status", accessor: (p) => (p.is_active ? "Active" : "Inactive") },
+        ],
+        "WorkVision_Providers",
+        "Providers"
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const deactivate = useMutation({
     mutationFn: (id: string) => api.delete(`/providers/${id}`),
@@ -34,21 +59,32 @@ export default function Providers() {
   const total = data?.meta?.total ?? 0;
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] px-4 py-4 sm:px-6 sm:py-5">
-      <div className="max-w-6xl mx-auto border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-6 space-y-5">
-        <div className="flex items-center justify-between mb-6">
+    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-3 sm:p-4 flex flex-col overflow-hidden">
+      <div className="w-full max-w-7xl xl:max-w-[1440px] mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-4 sm:p-5 flex flex-col min-h-0 overflow-hidden gap-3">
+        <div className="flex-none space-y-3">
+        <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Providers</h1>
           <p className="text-sm text-slate-500 mt-0.5">Organisations that refer candidates</p>
         </div>
-        {canCreate && (
+        <div className="flex items-center gap-2">
           <button
-            onClick={() => navigate("/providers/new")}
-            className="flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg hover:bg-[#d07d20] text-sm font-medium"
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exporting}
+            className="flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 text-sm font-medium disabled:opacity-50"
           >
-            <Plus size={15} /> Add Provider
+            <Download size={14} /> {exporting ? "Exporting..." : "Export Excel"}
           </button>
-        )}
+          {canCreate && (
+            <button
+              onClick={() => navigate("/providers/new")}
+              className="flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg hover:bg-[#d07d20] text-sm font-medium"
+            >
+              <Plus size={15} /> Add Provider
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Search */}
@@ -65,9 +101,10 @@ export default function Providers() {
       {/* Top Pagination */}
       <Pagination page={page} totalPages={Math.ceil((total || 1) / 20)}
         total={total} perPage={20} onChange={setPage} label="providers" />
+      </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm overflow-hidden mt-3">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 sticky-table-container flex-1 min-h-0">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 border-b">
             <tr>
@@ -137,8 +174,10 @@ export default function Providers() {
         </table>
       </div>
 
-      <Pagination page={page} totalPages={Math.ceil((total || 1) / 20)}
-        total={total} perPage={20} onChange={setPage} label="providers" />
+      <div className="flex-none">
+        <Pagination page={page} totalPages={Math.ceil((total || 1) / 20)}
+          total={total} perPage={20} onChange={setPage} label="providers" />
+      </div>
       </div>
     </div>
   );

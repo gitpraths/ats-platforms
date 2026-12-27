@@ -11,7 +11,7 @@ sessionRouter.use(requireAuth);
 sessionRouter.get("/", async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      "SELECT id, name, email, role, avatar_url, created_at FROM users WHERE id = $1 AND is_active = true",
+      "SELECT id, name, email, role, permissions, avatar_url, email_signature, created_at FROM users WHERE id = $1 AND is_active = true",
       [req.user.id]
     );
     if (!rows[0]) return res.status(401).json({ success: false, error: "User not found or inactive" });

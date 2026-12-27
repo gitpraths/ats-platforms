@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { pool } from "../config/db.js";
-import { requireAuth, requireRole, requirePermission } from "../middleware/auth.js";
+import { requireAuth, requireRole, requirePermission, requireSuperAdmin } from "../middleware/auth.js";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "url";
 import { mountCandidateTrainingsList } from "./candidate-trainings.js";
 import { toTitleCase } from "../utils/toTitleCase.js";
 import { uploadToR2, getFromR2, deleteFromR2 } from "../services/r2Storage.js";
+import { createNotification } from "../services/notifications.js";
 import logger from "../config/logger.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -47,6 +48,49 @@ function getDocUpload(candidateId) {
     },
   });
 }
+
+// ── PATCH /api/candidates/bulk-assign ────────────────────
+candidatesRouter.patch("/bulk-assign", requirePermission("candidates:edit"), async (req, res, next) => {
+  try {
+    const { candidate_ids, staff_id } = req.body;
+    if (!Array.isArray(candidate_ids) || candidate_ids.length === 0) {
+      return res.status(400).json({ success: false, error: "candidate_ids array is required" });
+    }
+    const targetStaffId = staff_id || null;
+    const { rowCount } = await pool.query(
+      `UPDATE candidates
+       SET staff_id = $1, updated_at = NOW(), updated_by = $2
+       WHERE id = ANY($3::uuid[])`,
+      [targetStaffId, req.user.id, candidate_ids]
+    );
+    if (targetStaffId && rowCount > 0) {
+      createNotification({
+        recipientUserId: targetStaffId,
+        actorUserId: req.user.id,
+        type: "candidate_assigned",
+        title: `${rowCount} candidate${rowCount > 1 ? "s" : ""} assigned to you`,
+        message: `${req.user.name || "A team member"} assigned ${rowCount} candidate${rowCount > 1 ? "s" : ""} to your caseload.`,
+        link: "/candidates",
+      });
+    }
+    res.json({ success: true, data: { updated: rowCount, staff_id: targetStaffId } });
+  } catch (err) { next(err); }
+});
+
+// ── PATCH /api/candidates/:id/star ───────────────────────
+candidatesRouter.patch("/:id/star", requirePermission("candidates:edit"), async (req, res, next) => {
+  try {
+    const { is_starred } = req.body;
+    const { rows } = await pool.query(
+      is_starred === undefined
+        ? `UPDATE candidates SET is_starred = NOT COALESCE(is_starred, FALSE), updated_at = NOW(), updated_by = $2 WHERE id = $1 RETURNING id, is_starred`
+        : `UPDATE candidates SET is_starred = $3, updated_at = NOW(), updated_by = $2 WHERE id = $1 RETURNING id, is_starred`,
+      is_starred === undefined ? [req.params.id, req.user.id] : [req.params.id, req.user.id, Boolean(is_starred)]
+    );
+    if (!rows[0]) return res.status(404).json({ success: false, error: "Candidate not found" });
+    res.json({ success: true, data: rows[0] });
+  } catch (err) { next(err); }
+});
 
 // ── GET /api/candidates/check-duplicate ─────────────────
 candidatesRouter.get("/check-duplicate", async (req, res, next) => {
@@ -195,7 +239,37 @@ candidatesRouter.get("/:id", requirePermission("candidates:view"), async (req, r
       [req.params.id]
     );
 
-    res.json({ success: true, data: { ...rows[0], applications: apps, application_history: appHistory } });
+    // Compute most recent activity across profile update, notes, documents, applications
+    const { rows: [recentAct] } = await pool.query(
+      `SELECT ts, label, actor_name FROM (
+         SELECT c.updated_at AS ts, 'Profile updated' AS label, u.name AS actor_name
+           FROM candidates c LEFT JOIN users u ON u.id = c.updated_by WHERE c.id = $1 AND c.updated_at IS NOT NULL
+         UNION ALL
+         SELECT n.created_at AS ts, 'Communication note added' AS label, u.name AS actor_name
+           FROM candidate_notes n LEFT JOIN users u ON u.id = n.created_by WHERE n.candidate_id = $1
+         UNION ALL
+         SELECT d.created_at AS ts, ('Document uploaded: ' || COALESCE(d.file_name, 'file')) AS label, u.name AS actor_name
+           FROM candidate_documents d LEFT JOIN users u ON u.id = d.uploaded_by WHERE d.candidate_id = $1
+         UNION ALL
+         SELECT a.updated_at AS ts, ('Application stage: ' || a.stage) AS label, NULL::text AS actor_name
+           FROM applications a WHERE a.candidate_id = $1 AND a.deleted_at IS NULL
+       ) acts
+       ORDER BY ts DESC NULLS LAST
+       LIMIT 1`,
+      [req.params.id]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        ...rows[0],
+        applications: apps,
+        application_history: appHistory,
+        last_activity_at: recentAct?.ts || rows[0].updated_at || rows[0].created_at,
+        last_activity_label: recentAct?.label || "Profile created",
+        last_activity_by: recentAct?.actor_name || null,
+      },
+    });
   } catch (err) { next(err); }
 });
 
@@ -409,7 +483,43 @@ candidatesRouter.put("/:id", requirePermission("candidates:edit"), async (req, r
       ]
     );
     if (!rows[0]) return res.status(404).json({ success: false, error: "Candidate not found" });
-    res.json({ success: true, data: rows[0] });
+    const updatedCand = rows[0];
+
+    // Bidirectional sync: if candidate work_status was explicitly changed, keep latest placement in sync
+    if (work_status) {
+      if (work_status === "placed") {
+        await pool.query(
+          `UPDATE placements
+           SET employment_status = 'active', end_date = NULL, updated_at = NOW()
+           WHERE id = (
+             SELECT id FROM placements WHERE candidate_id = $1 ORDER BY created_at DESC LIMIT 1
+           ) AND COALESCE(employment_status, 'active') != 'active'`,
+          [updatedCand.id]
+        ).catch(() => {});
+      } else if (work_status === "job_seeking" || work_status === "inactive") {
+        await pool.query(
+          `UPDATE placements
+           SET employment_status = 'terminated', end_date = COALESCE(end_date, CURRENT_DATE), updated_at = NOW()
+           WHERE candidate_id = $1 AND end_date IS NULL AND COALESCE(employment_status, 'active') = 'active'`,
+          [updatedCand.id]
+        ).catch(() => {});
+      }
+    }
+
+    const ownerId = updatedCand.staff_id || updatedCand.created_by;
+    if (ownerId && ownerId !== req.user.id) {
+      createNotification({
+        recipientUserId: ownerId,
+        actorUserId: req.user.id,
+        type: staff_id && staff_id === ownerId ? "candidate_assigned" : "candidate_updated",
+        title: staff_id && staff_id === ownerId
+          ? `Candidate assigned: ${updatedCand.name}`
+          : `Candidate updated: ${updatedCand.name}`,
+        message: `${req.user.name || "A team member"} updated ${updatedCand.name}'s profile.`,
+        link: `/candidates/${updatedCand.id}`,
+      });
+    }
+    res.json({ success: true, data: updatedCand });
   } catch (err) { next(err); }
 });
 
@@ -616,6 +726,23 @@ candidatesRouter.post("/:id/notes", requirePermission("candidates:edit"), async 
         WHERE n.id = $1`,
       [rows[0].id]
     );
+    // Notify candidate's assigned staff if another staff member added a note
+    pool.query("SELECT name, COALESCE(staff_id, created_by) AS owner_id FROM candidates WHERE id = $1", [req.params.id])
+      .then(({ rows: cRows }) => {
+        const c = cRows[0];
+        if (c?.owner_id && c.owner_id !== req.user.id) {
+          createNotification({
+            recipientUserId: c.owner_id,
+            actorUserId: req.user.id,
+            type: "candidate_note",
+            title: `New note on ${c.name}`,
+            message: `${full[0]?.author_name || "Staff"}: "${body.trim().slice(0, 100)}"`,
+            link: `/candidates/${req.params.id}`,
+          });
+        }
+      })
+      .catch(() => {});
+
     res.status(201).json({ success: true, data: full[0] });
   } catch (err) { next(err); }
 });
@@ -637,7 +764,7 @@ candidatesRouter.delete(
 );
 
 // DELETE /api/candidates/:id
-candidatesRouter.delete("/:id", requirePermission("candidates:delete"), async (req, res, next) => {
+candidatesRouter.delete("/:id", requireSuperAdmin, async (req, res, next) => {
   try {
     const { rows } = await pool.query("DELETE FROM candidates WHERE id = $1 RETURNING id", [req.params.id]);
     if (!rows[0]) return res.status(404).json({ success: false, error: "Candidate not found" });

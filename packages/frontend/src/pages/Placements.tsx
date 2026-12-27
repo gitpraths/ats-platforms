@@ -1,11 +1,14 @@
 import { useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, CheckCircle, Mail, FileText, X, Lock, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+import { Plus, CheckCircle, Mail, FileText, X, Lock, ArrowUpDown, ArrowUp, ArrowDown, Trash2, Search, Download } from "lucide-react";
+import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
+import { exportToExcel } from "../lib/excelExport";
 import { format } from "date-fns";
 import { fmtDate, toYYYYMMDD, stageLabel, formatName } from "../lib/utils";
+import { computeWageSubsidyDisplay } from "../lib/wageSubsidy";
 import { api } from "../lib/api";
-import type { Placement, Candidate, Employer, Provider, Application } from "../types";
+import type { Placement, Candidate, Employer, Provider, Application, User as UserRecord } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { usePermissions } from "../hooks/usePermissions";
 
@@ -44,18 +47,40 @@ function weeksOnPlacement(startDate: string): number {
 
 export default function Placements() {
   const { user } = useAuth();
-  const { hasPermission, isAdmin } = usePermissions();
+  const { hasPermission, isAdmin, isSuperAdmin } = usePermissions();
   const canView = hasPermission("placements:view");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const canCreate = hasPermission("placements:create");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; label: string } | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
+  const deletePlacements = useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) {
+        await api.delete(`/placements/${id}`);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["placements"] });
+      setSelectedIds(new Set());
+      setDeleteTarget(null);
+      setDeleteError("");
+    },
+    onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete placement"),
+  });
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [filterStaff, setFilterStaff] = useState("");
   const [filterEmployer, setFilterEmployer] = useState("");
   const [filterProvider, setFilterProvider] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage]       = useState(1);
   const [perPage, setPerPage] = useState(50);
+  const [exporting, setExporting] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [invoicingPlacement, setInvoicingPlacement] = useState<Placement | null>(null);
   const [createForm, setCreateForm] = useState<CreateForm>({
@@ -66,10 +91,13 @@ export default function Placements() {
   const PER_PAGE  = perPage;
   const validFrom = validDate(from);
   const validTo   = validDate(to);
-  const hasActiveFilters = Boolean(from || to || filterEmployer || filterProvider);
+  const hasActiveFilters = Boolean(searchQuery.trim() || filterStatus !== "all" || filterStaff || from || to || filterEmployer || filterProvider);
 
   const params = new URLSearchParams({
     page: String(page), limit: String(PER_PAGE),
+    ...(searchQuery.trim() && { search: searchQuery.trim() }),
+    ...(filterStatus !== "all" && { employment_status: filterStatus }),
+    ...(filterStaff && { staff_id: filterStaff }),
     ...(filterEmployer && { employer_id: filterEmployer }),
     ...(filterProvider && { provider_id: filterProvider }),
     ...(validFrom && { from: validFrom }),
@@ -77,10 +105,57 @@ export default function Placements() {
   });
 
   const { data: placementsData, isLoading } = useQuery({
-    queryKey: ["placements", filterEmployer, filterProvider, validFrom, validTo, page, PER_PAGE],
+    queryKey: ["placements", searchQuery, filterStatus, filterStaff, filterEmployer, filterProvider, validFrom, validTo, page, PER_PAGE],
     queryFn: () => api.list<Placement>(`/placements?${params}`),
     enabled: canView,
   });
+
+  const { data: usersList = [] } = useQuery<UserRecord[]>({
+    queryKey: ["users-staff-placements"],
+    queryFn: () => api.get("/users"),
+    enabled: canView,
+  });
+  const staffMembers = useMemo(
+    () => usersList.filter((u) => u.role !== "provider").sort((a, b) => (a.name || "").localeCompare(b.name || "")),
+    [usersList]
+  );
+
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const expParams = new URLSearchParams({
+        page: "1", limit: "1000",
+        ...(searchQuery.trim() && { search: searchQuery.trim() }),
+        ...(filterStatus !== "all" && { employment_status: filterStatus }),
+        ...(filterStaff && { staff_id: filterStaff }),
+        ...(filterEmployer && { employer_id: filterEmployer }),
+        ...(filterProvider && { provider_id: filterProvider }),
+        ...(validFrom && { from: validFrom }),
+        ...(validTo && { to: validTo }),
+      });
+      const res = await api.list<Placement>(`/placements?${expParams}`);
+      exportToExcel(
+        res.data ?? [],
+        [
+          { header: "SR #", accessor: (p) => p.candidate_sr_no || "" },
+          { header: "Candidate", accessor: (p) => formatName(p.candidate_name) },
+          { header: "Employment Status", accessor: (p) => p.employment_status || "Placed" },
+          { header: "Job", accessor: (p) => p.job_title || "" },
+          { header: "Employer", accessor: (p) => p.employer_name || "" },
+          { header: "Provider", accessor: (p) => p.provider_name || "" },
+          { header: "Staff", accessor: (p) => p.staff_name || "" },
+          { header: "Start Date", accessor: (p) => p.start_date ? fmtDate(p.start_date) : "" },
+          { header: "End Date", accessor: (p) => p.end_date ? fmtDate(p.end_date) : "" },
+          { header: "Confirmed", accessor: (p) => p.confirmed_by_employer ? "Yes" : "Pending" },
+          { header: "Wage Subsidy Status", accessor: (p) => computeWageSubsidyDisplay({ wage_subsidy: (p as any).wage_subsidy, wagesub_status: p.wagesub_status, start_date: p.start_date }).label },
+        ],
+        "WorkVision_Placements",
+        "Placements"
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const { data: candidatesResult } = useQuery({
     queryKey: ["candidates-select"],
@@ -139,6 +214,7 @@ export default function Placements() {
     | "job_title"
     | "employer_name"
     | "provider_name"
+    | "staff_name"
     | "start_date"
     | "wagesub_status";
 
@@ -211,95 +287,171 @@ export default function Placements() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] px-4 py-4 sm:px-6 sm:py-5">
-      <div className="max-w-7xl mx-auto border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-6 space-y-5">
-        <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Placements</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Track candidate placements and welfare checks</p>
-        </div>
-        {canCreate && (
-          <button onClick={() => setShowCreate(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-[#e88e2e] text-white rounded-lg hover:bg-[#d07d20] text-sm font-medium">
-            <Plus size={15} /> New Placement
-          </button>
-        )}
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
-          <span className="text-xs text-slate-400">From</span>
-          <input value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }}
-            type="date" aria-label="Start date from"
-            className="text-sm text-slate-700 bg-transparent focus:outline-none" />
-        </div>
-        <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
-          <span className="text-xs text-slate-400">To</span>
-          <input value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }}
-            type="date" aria-label="Start date to"
-            className="text-sm text-slate-700 bg-transparent focus:outline-none" />
-        </div>
-        <SearchableSelect
-          options={employers.map((e) => ({ value: e.id, label: e.name }))}
-          value={filterEmployer}
-          onChange={(v) => { setFilterEmployer(v); setPage(1); }}
-          allLabel="All Employers"
-          placeholder="Search employer..."
-        />
-        <SearchableSelect
-          options={providers.map((p) => ({ value: p.id, label: p.name }))}
-          value={filterProvider}
-          onChange={(v) => { setFilterProvider(v); setPage(1); }}
-          allLabel="All Providers"
-          placeholder="Search provider..."
-        />
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={() => { setFrom(""); setTo(""); setFilterEmployer(""); setFilterProvider(""); setPage(1); }}
-            className="flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors"
-          >
-            <X size={13} /> Clear Filters
-          </button>
-        )}
-      </div>
-
-      {/* ── Pagination toolbar ── */}
-      <div className="flex items-center justify-between mb-2">
-        <p className="text-xs text-slate-500">
-          {isLoading ? "Loading…" : (
-            <>
-              <span className="font-semibold text-slate-700">{placementTotal}</span> placement{placementTotal !== 1 ? "s" : ""}
-              {placementPages > 1 && (
-                <span className="ml-1 text-slate-400">— page {page} of {placementPages}</span>
+    <div className="h-[calc(100vh-3.5rem)] bg-[#F1F5F9] p-2.5 sm:p-3 flex flex-col overflow-hidden">
+      <div className="w-full max-w-7xl xl:max-w-[1440px] mx-auto h-full border border-slate-200 rounded-2xl shadow-sm bg-[#F8FAFC] p-3 sm:p-4 flex flex-col min-h-0 overflow-hidden gap-2">
+        <div className="flex-none space-y-2">
+          {/* Row 1: Compact Title + Status Pills + Actions */}
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-3 flex-wrap">
+              <h1 className="text-xl font-semibold text-slate-900 tracking-tight">
+                Placements
+                <span className="ml-1.5 text-sm font-normal text-slate-400">({placementTotal})</span>
+              </h1>
+              <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg p-0.5">
+                {[
+                  { value: "all", label: "All" },
+                  { value: "placed", label: "Placed" },
+                  { value: "resigned", label: "Resigned" },
+                  { value: "terminated", label: "Terminated" },
+                ].map((st) => (
+                  <button
+                    key={st.value}
+                    type="button"
+                    onClick={() => { setFilterStatus(st.value); setPage(1); }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                      filterStatus === st.value
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={exporting}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 text-xs font-medium disabled:opacity-50"
+              >
+                <Download size={13} /> {exporting ? "Exporting..." : "Export Excel"}
+              </button>
+              {isSuperAdmin && selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteError("");
+                    setDeleteTarget({
+                      ids: Array.from(selectedIds),
+                      label: `${selectedIds.size} selected placement${selectedIds.size > 1 ? "s" : ""}`,
+                    });
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-lg hover:bg-red-700 text-xs font-medium"
+                >
+                  <Trash2 size={13} /> Delete Selected ({selectedIds.size})
+                </button>
               )}
-            </>
-          )}
-        </p>
-        <div className="flex items-center gap-2">
-          <label className="text-xs text-slate-500">Show</label>
-          <select
-            value={perPage}
-            onChange={(e) => { setPerPage(Number(e.target.value)); setPage(1); }}
-            className="border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#e88e2e] bg-white"
-          >
-            {[20, 50, 100].map((n) => (
-              <option key={n} value={n}>{n} per page</option>
-            ))}
-          </select>
-        </div>
-      </div>
+              {canCreate && (
+                <button onClick={() => setShowCreate(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[#e88e2e] text-white rounded-lg hover:bg-[#d07d20] text-xs font-medium">
+                  <Plus size={14} /> New Placement
+                </button>
+              )}
+            </div>
+          </div>
 
-      {/* Top pagination */}
-      <Pagination page={page} totalPages={placementPages} total={placementTotal}
-        perPage={PER_PAGE} onChange={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} label="placements" />
+          {/* Row 2: Compact Filters + Per Page + Pagination */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-44 sm:w-52">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+                placeholder="Search candidate, SR #, job..."
+                className="w-full pl-8 pr-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+              />
+            </div>
+            <select
+              value={filterStaff}
+              onChange={(e) => { setFilterStaff(e.target.value); setPage(1); }}
+              aria-label="Filter by staff"
+              className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#e88e2e]/30"
+            >
+              <option value="">All Staff</option>
+              {staffMembers.map((u) => (
+                <option key={u.id} value={u.id}>{u.name}</option>
+              ))}
+            </select>
+            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1">
+              <span className="text-[11px] text-slate-400">From</span>
+              <input value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }}
+                type="date" aria-label="Start date from"
+                className="text-xs text-slate-700 bg-transparent focus:outline-none" />
+            </div>
+            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1">
+              <span className="text-[11px] text-slate-400">To</span>
+              <input value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }}
+                type="date" aria-label="Start date to"
+                className="text-xs text-slate-700 bg-transparent focus:outline-none" />
+            </div>
+            <SearchableSelect
+              options={employers.map((e) => ({ value: e.id, label: e.name }))}
+              value={filterEmployer}
+              onChange={(v) => { setFilterEmployer(v); setPage(1); }}
+              allLabel="All Employers"
+              placeholder="Search employer..."
+            />
+            <SearchableSelect
+              options={providers.map((p) => ({ value: p.id, label: p.name }))}
+              value={filterProvider}
+              onChange={(v) => { setFilterProvider(v); setPage(1); }}
+              allLabel="All Providers"
+              placeholder="Search provider..."
+            />
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => { setSearchQuery(""); setFilterStatus("all"); setFilterStaff(""); setFrom(""); setTo(""); setFilterEmployer(""); setFilterProvider(""); setPage(1); }}
+                className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors"
+              >
+                <X size={12} /> Clear
+              </button>
+            )}
+            <div className="ml-auto flex items-center gap-2">
+              <select
+                value={perPage}
+                onChange={(e) => { setPerPage(Number(e.target.value)); setPage(1); }}
+                aria-label="Rows per page"
+                className="border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#e88e2e] bg-white"
+              >
+                {[20, 50, 100].map((n) => (
+                  <option key={n} value={n}>{n}/page</option>
+                ))}
+              </select>
+              <div className="scale-90 origin-right">
+                <Pagination page={page} totalPages={placementPages} total={placementTotal}
+                  perPage={PER_PAGE} onChange={(p) => { setPage(p); }} label="placements" />
+              </div>
+            </div>
+          </div>
+        </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 sticky-table-container flex-1 min-h-0">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 border-b select-none">
             <tr>
+              {isSuperAdmin && (
+                <th className="px-3 py-3 w-10">
+                  <input
+                    type="checkbox"
+                    checked={sortedPlacements.length > 0 && sortedPlacements.every((p) => selectedIds.has(p.id))}
+                    onChange={() => {
+                      const allChecked = sortedPlacements.length > 0 && sortedPlacements.every((p) => selectedIds.has(p.id));
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        sortedPlacements.forEach((p) => (allChecked ? next.delete(p.id) : next.add(p.id)));
+                        return next;
+                      });
+                    }}
+                    aria-label="Select all placements"
+                    className="rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                  />
+                </th>
+              )}
               <th
                 onClick={() => handleSort("candidate_sr_no")}
                 className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 transition-colors w-[105px] min-w-[105px] whitespace-nowrap"
@@ -366,6 +518,19 @@ export default function Placements() {
                 </div>
               </th>
               <th
+                onClick={() => handleSort("staff_name")}
+                className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 transition-colors whitespace-nowrap"
+              >
+                <div className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Staff</span>
+                  {sortField === "staff_name" ? (
+                    sortDir === "asc" ? <ArrowUp size={13} className="text-[#e88e2e]" /> : <ArrowDown size={13} className="text-[#e88e2e]" />
+                  ) : (
+                    <ArrowUpDown size={12} className="text-slate-400 opacity-60" />
+                  )}
+                </div>
+              </th>
+              <th
                 onClick={() => handleSort("start_date")}
                 className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 transition-colors whitespace-nowrap"
               >
@@ -385,7 +550,7 @@ export default function Placements() {
                 className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 transition-colors whitespace-nowrap"
               >
                 <div className="flex items-center gap-1.5 whitespace-nowrap">
-                  <span>Wage Sub Process Status</span>
+                  <span>Wage Subsidy Status</span>
                   {sortField === "wagesub_status" ? (
                     sortDir === "asc" ? <ArrowUp size={13} className="text-[#e88e2e]" /> : <ArrowDown size={13} className="text-[#e88e2e]" />
                   ) : (
@@ -398,13 +563,35 @@ export default function Placements() {
           </thead>
           <tbody className="divide-y">
             {isLoading ? (
-              <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
+              <tr><td colSpan={isSuperAdmin ? 12 : 11} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
             ) : sortedPlacements.length === 0 ? (
-              <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">No placements found.</td></tr>
+              <tr><td colSpan={isSuperAdmin ? 12 : 11} className="px-4 py-8 text-center text-slate-400">No placements found.</td></tr>
             ) : (
               sortedPlacements.map((p) => {
+                const wsDisplay = computeWageSubsidyDisplay({
+                  wage_subsidy: (p as any).wage_subsidy,
+                  wagesub_status: p.wagesub_status,
+                  start_date: p.start_date,
+                });
                 return (
                   <tr key={p.id} className="hover:bg-slate-50 transition">
+                    {isSuperAdmin && (
+                      <td className="px-3 py-3 w-10">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(p.id)}
+                          onChange={() => {
+                            setSelectedIds((prev) => {
+                              const next = new Set(prev);
+                              next.has(p.id) ? next.delete(p.id) : next.add(p.id);
+                              return next;
+                            });
+                          }}
+                          aria-label={`Select placement for ${p.candidate_name}`}
+                          className="rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                        />
+                      </td>
+                    )}
                     <td className="px-4 py-3 w-[105px] min-w-[105px] whitespace-nowrap">
                       {p.candidate_sr_no ? (
                         <span className="inline-flex items-center bg-slate-100 border border-slate-200 px-2 py-0.5 rounded text-xs font-mono font-semibold text-slate-700 whitespace-nowrap select-none">
@@ -437,9 +624,14 @@ export default function Placements() {
                             <span className="text-xs text-purple-600">{p.candidate_work_status.replace("_", " ")}</span>
                           )}
                         </div>
-                        {(p as any).wage_subsidy && (
+                        {wsDisplay.showEligibleBadge && (
                           <span className="text-[10px] text-emerald-600 font-medium block">
                             Wage Sub Eligible {(p as any).wage_subsidy_amount ? `($${Number((p as any).wage_subsidy_amount).toLocaleString()})` : ""}
+                          </span>
+                        )}
+                        {!wsDisplay.showEligibleBadge && wsDisplay.sublabel && (
+                          <span className="text-[10px] text-red-500 font-medium block">
+                            {wsDisplay.sublabel}
                           </span>
                         )}
                       </div>
@@ -447,6 +639,7 @@ export default function Placements() {
                     <td className="px-4 py-3 text-slate-700">{p.job_title}</td>
                     <td className="px-4 py-3 text-slate-600">{p.employer_name || "—"}</td>
                     <td className="px-4 py-3 text-slate-600">{p.provider_name || "—"}</td>
+                    <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{p.staff_name || "—"}</td>
                     <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
                       {fmtDate(p.start_date)}
                     </td>
@@ -477,31 +670,34 @@ export default function Placements() {
                         ? <CheckCircle size={15} className="text-green-600" />
                         : <span className="text-xs text-slate-400">Pending</span>}
                     </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold border ${
-                        p.wagesub_status === "agreement_signed" || p.wagesub_status === "approved" ? "bg-blue-50 text-blue-700 border-blue-200" :
-                        p.wagesub_status === "in_progress" ? "bg-amber-50 text-amber-700 border-amber-200" :
-                        p.wagesub_status === "claimed"     ? "bg-purple-50 text-purple-700 border-purple-200" :
-                        p.wagesub_status === "paid"        ? "bg-green-50 text-green-700 border-green-200" :
-                        p.wagesub_status === "not_applicable" ? "bg-slate-100 text-slate-500 border-slate-200" :
-                        "bg-slate-100 text-slate-600 border-slate-200"
-                      }`}>
-                        {p.wagesub_status === "agreement_signed" ? "Agreement Signed" :
-                         p.wagesub_status === "in_progress" ? "In Progress" :
-                         p.wagesub_status === "not_applicable" ? "N/A" :
-                         p.wagesub_status ? p.wagesub_status.charAt(0).toUpperCase() + p.wagesub_status.slice(1) : "Pending"}
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold border ${wsDisplay.badgeClass}`}>
+                        {wsDisplay.label}
                       </span>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2 justify-end">
                         <Link to={`/placements/${p.id}`}
-                          className="text-xs text-slate-500 border rounded px-2 py-1 hover:bg-slate-50">View</Link>
+                          className="text-xs text-slate-600 border border-slate-200 rounded px-2.5 py-1 hover:bg-slate-50 whitespace-nowrap font-medium">Placement Info</Link>
                         {isAdmin && (
                           <button
                             onClick={() => setInvoicingPlacement(p)}
                             title="Generate Invoice for Placement"
                             className="flex items-center gap-1 text-xs text-slate-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 hover:bg-amber-100 font-medium transition-colors">
                             <FileText size={11} className="text-[#e88e2e]" /> Invoice
+                          </button>
+                        )}
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError("");
+                              setDeleteTarget({ ids: [p.id], label: `placement for "${formatName(p.candidate_name)}"` });
+                            }}
+                            title="Delete placement (Super Admin)"
+                            className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                          >
+                            <Trash2 size={14} />
                           </button>
                         )}
                       </div>
@@ -514,9 +710,6 @@ export default function Placements() {
         </table>
       </div>
 
-      <Pagination page={page} totalPages={placementPages} total={placementTotal}
-        perPage={PER_PAGE} onChange={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} label="placements" />
-
       {invoicingPlacement && (
         <GeneratePlacementInvoiceModal
           placement={invoicingPlacement}
@@ -527,6 +720,15 @@ export default function Placements() {
           }}
         />
       )}
+
+      <DeleteConfirmDialog
+        open={!!deleteTarget}
+        itemLabel={deleteTarget?.label ?? ""}
+        isPending={deletePlacements.isPending}
+        error={deleteError}
+        onCancel={() => { setDeleteTarget(null); setDeleteError(""); }}
+        onConfirm={() => { if (deleteTarget) deletePlacements.mutate(deleteTarget.ids); }}
+      />
 
       {/* Create Placement Dialog */}
       {showCreate && (

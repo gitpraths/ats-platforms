@@ -13,6 +13,7 @@ export interface User {
   role: UserRole;
   permissions?: string[];
   avatar_url?: string;
+  email_signature?: string | null;
   provider_id?: string | null;
   created_at?: string;
   updated_at?: string;
@@ -71,6 +72,9 @@ export interface Employer {
   contact_email?: string;
   contact_phone?: string;
   address?: string;
+  suburb?: string;
+  state?: string;
+  postcode?: string;
   abn?: string;
   is_active: boolean;
   open_jobs_count?: number;
@@ -108,6 +112,8 @@ export interface Placement {
   employer_name?: string;
   provider_id?: string;
   provider_name?: string;
+  staff_id?: string;
+  staff_name?: string;
   start_date: string;
   end_date?: string | null;
   employment_status?: string | null;
