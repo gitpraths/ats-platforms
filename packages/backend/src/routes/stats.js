@@ -69,7 +69,12 @@ statsRouter.get("/", async (req, res, next) => {
            COUNT(*) FILTER (WHERE confirmed_by_employer = true)           AS confirmed_placements,
            COUNT(*) FILTER (
              WHERE DATE_TRUNC('month', COALESCE(start_date, created_at::date)) = DATE_TRUNC('month', NOW())
-           ) AS placements_this_month
+           ) AS placements_this_month,
+           COUNT(*) FILTER (
+             WHERE COALESCE(employment_status, 'active') = 'active' AND end_date IS NULL
+           ) AS placed_active,
+           COUNT(*) FILTER (WHERE employment_status = 'terminated')       AS terminated_placements,
+           COUNT(*) FILTER (WHERE employment_status = 'resigned')         AS resigned_placements
          FROM placements`
       ),
       pool.query(
@@ -149,6 +154,9 @@ statsRouter.get("/", async (req, res, next) => {
           total:              Number(placements.rows[0].total_placements),
           confirmed:          Number(placements.rows[0].confirmed_placements),
           this_month:         Number(placements.rows[0].placements_this_month),
+          placed:             Number(placements.rows[0].placed_active || 0),
+          terminated:         Number(placements.rows[0].terminated_placements || 0),
+          resigned:           Number(placements.rows[0].resigned_placements || 0),
           overdue_welfare:    overdueRows[0].overdue_checks,
         },
         providers: {

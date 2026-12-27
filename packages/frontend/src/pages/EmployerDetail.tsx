@@ -74,24 +74,16 @@ export default function EmployerDetail() {
   if (!employer) return <p className="p-6 text-red-500">Employer not found.</p>;
 
   return (
-    <div className="p-6 max-w-4xl mx-auto">
-      <Link to="/employers" className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800 mb-6">
+    <div className="p-6 max-w-6xl mx-auto">
+      <Link to="/employers" className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800 mb-6">
         <ArrowLeft size={15} /> Back to Employers
       </Link>
 
       {/* Header */}
-      <div className="flex items-start justify-between mb-6">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">{employer.name}</h1>
-            {employer.website && (
-              <a href={employer.website} target="_blank" rel="noopener noreferrer"
-                className="flex items-center gap-1 text-sm text-slate-600 hover:underline">
-                <ExternalLink size={13} /> Website
-              </a>
-            )}
-          </div>
-          <div className="flex items-center gap-2 mt-1">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+        <div className="min-w-0">
+          <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">{employer.name}</h1>
+          <div className="flex flex-wrap items-center gap-2.5 mt-1.5">
             {employer.industry && <span className="text-sm text-slate-500">{employer.industry}</span>}
             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
               employer.is_active
@@ -100,24 +92,30 @@ export default function EmployerDetail() {
             }`}>
               {employer.is_active ? "Active" : "Inactive"}
             </span>
+            {employer.website && (
+              <a href={employer.website} target="_blank" rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900 hover:underline">
+                <ExternalLink size={13} /> Website
+              </a>
+            )}
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           {canEdit && (
             <button onClick={() => setWelcomeModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800">
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800 whitespace-nowrap">
               <Mail size={14} className="text-[#e88e2e]" /> Send Welcome Letter
             </button>
           )}
           {hasPermission("jobs:create") && (
             <button onClick={() => setJobDialogOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2 bg-[#e88e2e] text-white rounded-lg text-sm font-medium hover:bg-[#d07d20]">
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#e88e2e] text-white rounded-lg text-sm font-medium hover:bg-[#d07d20] whitespace-nowrap">
               <Plus size={14} /> Add Vacancy
             </button>
           )}
           {canEdit && (
             <button onClick={() => navigate(`/employers/${id}/edit`)}
-              className="flex items-center gap-1.5 px-3 py-2 border rounded-lg text-sm hover:bg-slate-50">
+              className="inline-flex items-center gap-1.5 px-3 py-2 border rounded-lg text-sm hover:bg-slate-50 whitespace-nowrap">
               <Edit2 size={14} /> Edit
             </button>
           )}
@@ -127,7 +125,7 @@ export default function EmployerDetail() {
                 if (confirm(`Activate "${employer.name}"?`)) activate.mutate();
               }}
               disabled={activate.isPending}
-              className="px-3 py-2 border border-green-300 text-green-700 rounded-lg text-sm hover:bg-green-50"
+              className="px-3 py-2 border border-green-300 text-green-700 rounded-lg text-sm hover:bg-green-50 whitespace-nowrap"
             >
               Activate
             </button>
@@ -138,7 +136,7 @@ export default function EmployerDetail() {
                 if (confirm(`Deactivate "${employer.name}"?`)) deactivate.mutate();
               }}
               disabled={deactivate.isPending}
-              className="px-3 py-2 border border-amber-300 text-amber-700 rounded-lg text-sm hover:bg-amber-50"
+              className="px-3 py-2 border border-amber-300 text-amber-700 rounded-lg text-sm hover:bg-amber-50 whitespace-nowrap"
             >
               Deactivate
             </button>
@@ -147,7 +145,7 @@ export default function EmployerDetail() {
             <button
               onClick={() => { setDeleteError(""); setConfirmDeleteOpen(true); }}
               disabled={deletePermanent.isPending}
-              className="flex items-center gap-1.5 px-3 py-2 border border-red-200 text-red-600 rounded-lg text-sm hover:bg-red-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-red-200 text-red-600 rounded-lg text-sm hover:bg-red-50 whitespace-nowrap"
             >
               <Trash2 size={14} /> Delete
             </button>

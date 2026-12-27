@@ -41,7 +41,7 @@ employersRouter.get("/", requirePermission("employers:view"), async (req, res, n
 
     const { rows } = await pool.query(
       `SELECT e.*,
-              COUNT(DISTINCT j.id) FILTER (WHERE j.status = 'open')::int AS open_jobs_count,
+              COUNT(DISTINCT j.id) FILTER (WHERE j.status IN ('open', 'published'))::int AS open_jobs_count,
               COUNT(DISTINCT j.id)::int AS total_jobs_count
        FROM employers e
        LEFT JOIN jobs j ON j.employer_id = e.id
@@ -66,7 +66,7 @@ employersRouter.get("/:id", requirePermission("employers:view"), async (req, res
   try {
     const { rows } = await pool.query(
       `SELECT e.*,
-              COUNT(DISTINCT j.id) FILTER (WHERE j.status = 'open')::int AS open_jobs_count,
+              COUNT(DISTINCT j.id) FILTER (WHERE j.status IN ('open', 'published'))::int AS open_jobs_count,
               COUNT(DISTINCT j.id)::int AS total_jobs_count,
               COUNT(DISTINCT p.id)::int AS total_placements_count
        FROM employers e

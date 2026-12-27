@@ -32,6 +32,9 @@ export interface DashboardStats {
     total: number;
     confirmed: number;
     this_month: number;
+    placed?: number;
+    terminated?: number;
+    resigned?: number;
     overdue_welfare: number;
   };
   providers: {

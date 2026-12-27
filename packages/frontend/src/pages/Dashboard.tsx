@@ -320,6 +320,10 @@ export default function Dashboard() {
                   : stage === "ets"
                   ? "/candidates?tab=ets"
                   : "/candidates?tab=in_progress";
+              const displayCount =
+                stage === "hired"
+                  ? (stats?.placements?.placed ?? count)
+                  : count;
               return (
                 <div key={stage} className="flex items-center gap-2 flex-1 min-w-[110px]">
                   <Link
@@ -329,7 +333,7 @@ export default function Dashboard() {
                     }`}
                   >
                     <span>{stageLabel(stage)}</span>
-                    <span className="text-lg font-bold ml-2">{count}</span>
+                    <span className="text-lg font-bold ml-2">{displayCount}</span>
                   </Link>
                   {i < arr.length - 1 && (
                     <ChevronRight size={16} className="text-slate-300 flex-shrink-0" />
@@ -345,7 +349,7 @@ export default function Dashboard() {
             >
               <span>Terminated</span>
               <span className="text-lg font-bold ml-2">
-                {pipelineCounts.find(({ stage }) => stage === "rejected")?.count ?? 0}
+                {stats?.placements?.terminated ?? 0}
               </span>
             </Link>
           </div>
