@@ -59,7 +59,7 @@ async function generateWelfareChecks(client, placementId, startDate) {
 // ── GET /api/placements ──────────────────────────────────
 placementsRouter.get("/", requirePermission("placements:view"), async (req, res, next) => {
   try {
-    const { page = 1, limit = 20, employer_id, provider_id, job_id, candidate_id, from, to, search, employment_status, staff_id } = req.query;
+    const { page = 1, limit = 20, employer_id, provider_id, job_id, candidate_id, from, to, search, employment_status, staff_id, overdue_welfare } = req.query;
     const offset = (Number(page) - 1) * Number(limit);
 
     const conditions = [];
@@ -104,6 +104,9 @@ placementsRouter.get("/", requirePermission("placements:view"), async (req, res,
     const toDate   = toDateOnly(to);
     if (fromDate) { conditions.push(`p.start_date::date >= $${idx}::date`); params.push(fromDate); idx++; }
     if (toDate)   { conditions.push(`p.start_date::date <= $${idx}::date`); params.push(toDate);   idx++; }
+    if (overdue_welfare === "true" || overdue_welfare === "1") {
+      conditions.push(`EXISTS (SELECT 1 FROM welfare_checks wc WHERE wc.placement_id = p.id AND wc.due_date <= CURRENT_DATE AND wc.completed_at IS NULL)`);
+    }
 
     const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
 

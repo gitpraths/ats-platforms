@@ -292,7 +292,7 @@ export default function Dashboard() {
       {/* Overdue welfare alert */}
       {overdueWelfare > 0 && (
         <Link
-          to="/placements"
+          to="/placements?overdue_welfare=true"
           className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 hover:bg-amber-100 transition"
         >
           <AlertTriangle size={18} className="text-amber-600 flex-shrink-0" />
@@ -379,7 +379,7 @@ export default function Dashboard() {
             </div>
             <p className="text-sm text-slate-500 mt-1.5">Confirmed</p>
           </div>
-          <div className="text-center px-6">
+          <Link to="/placements?overdue_welfare=true" className="text-center px-6 hover:opacity-80 transition">
             <div className="flex items-center justify-center gap-2">
               <p className={`text-4xl font-bold ${overdueWelfare > 0 ? "text-amber-500" : "text-slate-900"}`}>
                 {overdueWelfare}
@@ -389,7 +389,7 @@ export default function Dashboard() {
               )}
             </div>
             <p className="text-sm text-slate-500 mt-1.5">Overdue Checks</p>
-          </div>
+          </Link>
         </div>
       </div>
 

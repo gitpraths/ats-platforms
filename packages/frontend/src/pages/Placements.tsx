@@ -79,6 +79,9 @@ export default function Placements() {
   const [filterProvider, setFilterProvider] = useState("");
   const [from, setFrom] = useState(() => searchParams.get("from") || "");
   const [to, setTo] = useState(() => searchParams.get("to") || "");
+  const [overdueWelfare, setOverdueWelfare] = useState(
+    () => searchParams.get("overdue_welfare") === "true" || searchParams.get("overdue_welfare") === "1"
+  );
   const [page, setPage]       = useState(1);
   const [perPage, setPerPage] = useState(50);
   const [exporting, setExporting] = useState(false);
@@ -92,7 +95,7 @@ export default function Placements() {
   const PER_PAGE  = perPage;
   const validFrom = validDate(from);
   const validTo   = validDate(to);
-  const hasActiveFilters = Boolean(searchQuery.trim() || filterStatus !== "all" || filterStaff || from || to || filterEmployer || filterProvider);
+  const hasActiveFilters = Boolean(searchQuery.trim() || filterStatus !== "all" || filterStaff || from || to || filterEmployer || filterProvider || overdueWelfare);
 
   const params = new URLSearchParams({
     page: String(page), limit: String(PER_PAGE),
@@ -103,10 +106,11 @@ export default function Placements() {
     ...(filterProvider && { provider_id: filterProvider }),
     ...(validFrom && { from: validFrom }),
     ...(validTo && { to: validTo }),
+    ...(overdueWelfare && { overdue_welfare: "true" }),
   });
 
   const { data: placementsData, isLoading } = useQuery({
-    queryKey: ["placements", searchQuery, filterStatus, filterStaff, filterEmployer, filterProvider, validFrom, validTo, page, PER_PAGE],
+    queryKey: ["placements", searchQuery, filterStatus, filterStaff, filterEmployer, filterProvider, validFrom, validTo, overdueWelfare, page, PER_PAGE],
     queryFn: () => api.list<Placement>(`/placements?${params}`),
     enabled: canView,
   });
@@ -319,6 +323,17 @@ export default function Placements() {
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={() => { setOverdueWelfare((v) => !v); setPage(1); }}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                  overdueWelfare
+                    ? "bg-amber-100 text-amber-800 border-amber-300 shadow-xs"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-amber-300 hover:text-amber-700"
+                }`}
+              >
+                Overdue Welfare
+              </button>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <button
@@ -405,7 +420,7 @@ export default function Placements() {
             {hasActiveFilters && (
               <button
                 type="button"
-                onClick={() => { setSearchQuery(""); setFilterStatus("all"); setFilterStaff(""); setFrom(""); setTo(""); setFilterEmployer(""); setFilterProvider(""); setPage(1); }}
+                onClick={() => { setSearchQuery(""); setFilterStatus("all"); setFilterStaff(""); setFrom(""); setTo(""); setFilterEmployer(""); setFilterProvider(""); setOverdueWelfare(false); setPage(1); }}
                 className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors"
               >
                 <X size={12} /> Clear
