@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Plus, Building2, MapPin, Briefcase, ChevronRight, Users,
   ChevronLeft, ChevronsLeft, ChevronsRight, Send, CheckSquare, Square, Lock, Trash2, Search, Download
@@ -139,12 +139,13 @@ export default function Jobs() {
   const { hasPermission, isSuperAdmin } = usePermissions();
   const queryClient = useQueryClient();
   const canView = hasPermission("jobs:view");
+  const [searchParams] = useSearchParams();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [page, setPage] = useState(1);
-  const [stateFilter, setStateFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("active");
-  const [industryFilter, setIndustryFilter] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [stateFilter, setStateFilter] = useState(() => searchParams.get("state") || "all");
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get("status") || "active");
+  const [industryFilter, setIndustryFilter] = useState(() => searchParams.get("industry") || "");
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get("search") || "");
   const [exporting, setExporting] = useState(false);
   const [selectedJobIds, setSelectedJobIds] = useState<Set<string>>(new Set());
   const [multiBroadcastOpen, setMultiBroadcastOpen] = useState(false);

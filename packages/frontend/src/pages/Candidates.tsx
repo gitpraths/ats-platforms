@@ -1,7 +1,7 @@
 import { Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { displayEmail, fmtDate, validateNotBeforeApplied, toYYYYMMDD, formatName } from "../lib/utils";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { List, Grid, Calendar, X, Pencil, Info, FilterX, Lock, User, Users, Trash2, Download, Star, UserPlus } from "lucide-react";
 import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
 import { exportToExcel } from "../lib/excelExport";
@@ -426,10 +426,15 @@ export default function Candidates() {
   const queryClient = useQueryClient();
   const { toast }   = useToast();
 
+  const [searchParams] = useSearchParams();
+  const validTabs: Tab[] = ["all", "in_progress", "interview", "ets", "placed"];
+  const initialTabParam = searchParams.get("tab") as Tab | null;
   const [view, setView] = useState<View>(
     () => (localStorage.getItem("candidatesView") as View) || "list"
   );
-  const [tab,          setTab]          = useState<Tab>("all");
+  const [tab,          setTab]          = useState<Tab>(
+    initialTabParam && validTabs.includes(initialTabParam) ? initialTabParam : "all"
+  );
   const [page,         setPage]         = useState(1);
   const [dateFilter,   setDateFilter]   = useState<DateFilter>("all");
   const [selectedStaffId, setSelectedStaffId] = useState("");

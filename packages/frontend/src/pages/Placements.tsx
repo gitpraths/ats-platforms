@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, CheckCircle, Mail, FileText, X, Lock, ArrowUpDown, ArrowUp, ArrowDown, Trash2, Search, Download } from "lucide-react";
 import DeleteConfirmDialog from "../components/DeleteConfirmDialog";
@@ -71,13 +71,14 @@ export default function Placements() {
     onError: (err: any) => setDeleteError(err?.message || err?.error || "Failed to delete placement"),
   });
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterStatus, setFilterStatus] = useState("all");
-  const [filterStaff, setFilterStaff] = useState("");
+  const [searchParams] = useSearchParams();
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get("search") || "");
+  const [filterStatus, setFilterStatus] = useState(() => searchParams.get("status") || "all");
+  const [filterStaff, setFilterStaff] = useState(() => searchParams.get("staff_id") || "");
   const [filterEmployer, setFilterEmployer] = useState("");
   const [filterProvider, setFilterProvider] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [from, setFrom] = useState(() => searchParams.get("from") || "");
+  const [to, setTo] = useState(() => searchParams.get("to") || "");
   const [page, setPage]       = useState(1);
   const [perPage, setPerPage] = useState(50);
   const [exporting, setExporting] = useState(false);

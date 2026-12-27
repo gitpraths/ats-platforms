@@ -167,6 +167,10 @@ export default function Dashboard() {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
   });
 
+  const now = new Date();
+  const monthStartIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
   const vicJobs             = stats?.jobs.vic_jobs                 ?? 0;
   const nswJobs             = stats?.jobs.nsw_jobs                 ?? 0;
   const etsThisMonth        = stats?.applications.by_stage?.ets ?? stats?.applications.ets_count ?? stats?.applications.ets_this_month ?? 0;
@@ -240,9 +244,9 @@ export default function Dashboard() {
       {/* ── Row 1: Core stat cards ────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: "VIC Vacancies",       value: vicJobs,         icon: Briefcase,    iconBg: "bg-blue-50",   iconCls: "text-blue-600",   topBorder: "border-t-blue-500",   link: hasPermission("jobs:view") ? "/jobs" : "#" },
-          { label: "NSW Vacancies",       value: nswJobs,         icon: MapPin,       iconBg: "bg-purple-50", iconCls: "text-purple-600", topBorder: "border-t-purple-500", link: hasPermission("jobs:view") ? "/jobs" : "#" },
-          { label: "ETS This Month",      value: etsThisMonth,    icon: CheckCircle,  iconBg: "bg-green-50",  iconCls: "text-green-600",  topBorder: "border-t-emerald-500",link: (isAdmin || hasPermission("important_updates:view")) ? "/hiring-board" : "#" },
+          { label: "VIC Vacancies",       value: vicJobs,         icon: Briefcase,    iconBg: "bg-blue-50",   iconCls: "text-blue-600",   topBorder: "border-t-blue-500",   link: hasPermission("jobs:view") ? "/jobs?state=VIC" : "#" },
+          { label: "NSW Vacancies",       value: nswJobs,         icon: MapPin,       iconBg: "bg-purple-50", iconCls: "text-purple-600", topBorder: "border-t-purple-500", link: hasPermission("jobs:view") ? "/jobs?state=NSW" : "#" },
+          { label: "ETS This Month",      value: etsThisMonth,    icon: CheckCircle,  iconBg: "bg-green-50",  iconCls: "text-green-600",  topBorder: "border-t-emerald-500",link: hasPermission("candidates:view") ? "/candidates?tab=ets" : "#" },
           { label: "Total Candidates",    value: totalCandidates, icon: Users,        iconBg: "bg-slate-100", iconCls: "text-slate-500",  topBorder: "border-t-slate-400",  link: hasPermission("candidates:view") ? "/candidates" : "#" },
         ].map(({ label, value, icon: Icon, iconBg, iconCls, topBorder, link }) => (
           <Link
@@ -265,7 +269,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: "Total Placements",      value: totalPlacements,     icon: UserCheck,  iconBg: "bg-indigo-50", iconCls: "text-indigo-600", topBorder: "border-t-indigo-500", link: hasPermission("placements:view") ? "/placements" : "#" },
-          { label: "Placements This Month", value: placementsThisMonth, icon: CheckCircle,iconBg: "bg-teal-50",   iconCls: "text-teal-600",   topBorder: "border-t-teal-500",  link: hasPermission("placements:view") ? "/placements" : "#" },
+          { label: "Placements This Month", value: placementsThisMonth, icon: CheckCircle,iconBg: "bg-teal-50",   iconCls: "text-teal-600",   topBorder: "border-t-teal-500",  link: hasPermission("placements:view") ? `/placements?from=${monthStartIso}&to=${todayIso}` : "#" },
           { label: "Active Providers",      value: activeProviders,     icon: MapPin,     iconBg: "bg-orange-50", iconCls: "text-orange-600", topBorder: "border-t-orange-500",link: hasPermission("providers:view") ? "/providers" : "#" },
           { label: "Active Employers",      value: activeEmployers,     icon: Building2,  iconBg: "bg-cyan-50",   iconCls: "text-cyan-600",   topBorder: "border-t-cyan-500",  link: hasPermission("employers:view") ? "/employers" : "#" },
         ].map(({ label, value, icon: Icon, iconBg, iconCls, topBorder, link }) => (
@@ -310,8 +314,12 @@ export default function Dashboard() {
             .map(({ stage, count }, i, arr) => {
               const targetLink =
                 stage === "hired"
-                  ? "/placements"
-                  : `/hiring-board?stage=${encodeURIComponent(stage)}`;
+                  ? "/placements?status=placed"
+                  : stage === "interview"
+                  ? "/candidates?tab=interview"
+                  : stage === "ets"
+                  ? "/candidates?tab=ets"
+                  : "/candidates?tab=in_progress";
               return (
                 <div key={stage} className="flex items-center gap-2 flex-1 min-w-[110px]">
                   <Link
@@ -332,7 +340,7 @@ export default function Dashboard() {
           <div className="flex items-center gap-2">
             <ChevronRight size={16} className="text-slate-300 flex-shrink-0" />
             <Link
-              to="/placements"
+              to="/placements?status=terminated"
               className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium min-w-[110px] transition hover:opacity-90 hover:shadow-sm ${STAGE_CHIP["rejected"]}`}
             >
               <span>Terminated</span>
