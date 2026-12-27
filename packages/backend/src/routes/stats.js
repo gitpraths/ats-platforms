@@ -31,14 +31,15 @@ statsRouter.get("/", async (req, res, next) => {
            COUNT(*) FILTER (WHERE status = 'open'
                               OR status = 'published')           AS published_jobs,
            COUNT(*) FILTER (WHERE status = 'archived')           AS archived_jobs,
-           COUNT(*) FILTER (WHERE (status = 'open' OR status = 'published') AND (
-             j.work_location ILIKE '%VIC%' OR j.work_location ILIKE '%Victoria%' OR l.state = 'VIC' OR l.city ILIKE '%Melbourne%' OR j.work_location ~ '\\m3[0-9]{3}\\M'
+           COUNT(*) FILTER (WHERE (j.status = 'open' OR j.status = 'published') AND (
+             j.work_location ILIKE '%VIC%' OR j.work_location ILIKE '%Victoria%' OR l.state = 'VIC' OR UPPER(COALESCE(e.state, '')) = 'VIC' OR l.city ILIKE '%Melbourne%' OR j.work_location ILIKE '%Melbourne%' OR j.work_location ~ '\\m3[0-9]{3}\\M'
            )) AS vic_jobs,
-           COUNT(*) FILTER (WHERE (status = 'open' OR status = 'published') AND (
-             j.work_location ILIKE '%NSW%' OR j.work_location ILIKE '%New South Wales%' OR l.state = 'NSW' OR l.city ILIKE '%Sydney%' OR j.work_location ~ '\\m2[0-9]{3}\\M'
+           COUNT(*) FILTER (WHERE (j.status = 'open' OR j.status = 'published') AND (
+             j.work_location ILIKE '%NSW%' OR j.work_location ILIKE '%New South Wales%' OR l.state = 'NSW' OR UPPER(COALESCE(e.state, '')) = 'NSW' OR l.city ILIKE '%Sydney%' OR j.work_location ILIKE '%Sydney%' OR j.work_location ~ '\\m2[0-9]{3}\\M'
            )) AS nsw_jobs
          FROM jobs j
-         LEFT JOIN locations l ON j.location_id = l.id`
+         LEFT JOIN locations l ON j.location_id = l.id
+         LEFT JOIN employers e ON j.employer_id = e.id`
       ),
       pool.query(
         `SELECT
